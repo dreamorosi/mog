@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveCpCmd copies a file or folder.
@@ -11,12 +11,12 @@ type DriveCpCmd struct {
 	ItemID  string `arg:"" help:"Source item ID"`
 	Dest    string `arg:"" help:"Destination folder path"`
 	Name    string `help:"New name for the copy" short:"n"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveCpCmd) Run(ctx *RunContext) error {
 	if looksLikePath(c.ItemID) {
-		return fmt.Errorf("first argument looks like a path; use 'olk drive ls %s' to find item IDs", c.ItemID)
+		return fmt.Errorf("first argument looks like a path; use 'mog drive ls %s' to find item IDs", c.ItemID)
 	}
 
 	driveID, err := resolveDriveID(ctx, c.DriveID)

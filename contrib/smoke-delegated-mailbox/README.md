@@ -35,7 +35,7 @@ Then either walk the stages individually or run the lot:
 ./run-all.sh
 ```
 
-Each run gets an identifier, every subject carries it as `OLK-SMOKE-<id>`, and
+Each run gets an identifier, every subject carries it as `MOG-SMOKE-<id>`, and
 results land in `results/<id>/` as a transcript and a table of recorded facts.
 
 ## What each stage does
@@ -70,7 +70,7 @@ ErrorItemNotFound: The specified object was not found in the store.
 
 ## Send As versus Send on Behalf Of
 
-Stage 4 has a human read the received headers, because olk cannot answer this:
+Stage 4 has a human read the received headers, because mog cannot answer this:
 the `sender` field is not an available selector, there is no raw message output,
 and Graph exposes no mailbox permissions at all.
 
@@ -92,7 +92,7 @@ Get-MailboxPermission <mailbox>                    # Full Access
 
 Three outcomes look alike in an exit status and are not alike at all:
 
-- **Refused.** olk or Graph rejected the request; nothing was sent.
+- **Refused.** mog or Graph rejected the request; nothing was sent.
 - **Timed out.** The request reached Graph and the client gave up waiting. What
   the server did is unknown, and only the mailbox can settle it. The harness
   detects this and re-reads Sent Items rather than calling it a refusal.

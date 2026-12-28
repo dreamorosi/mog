@@ -2,7 +2,7 @@
 
 ## Repository layout
 
-- `cmd/olk/` — minimal CLI entrypoint
+- `cmd/mog/` — minimal CLI entrypoint
 - `internal/cmd/` — Kong command definitions
 - `internal/graphapi/` — Microsoft Graph wrapper and output models
 - `internal/msauth/` — OAuth and token lifecycle
@@ -19,9 +19,9 @@ go vet ./...
 go mod verify
 ```
 
-`make build` produces `bin/olk` in the `olk-dev` storage namespace, with its
+`make build` produces `bin/mog` in the `mog-dev` storage namespace, with its
 own config directory and credential-store entries; sign in once with
-`./bin/olk auth login`. `make install` and release builds use `olk`. Override
+`./bin/mog auth login`. `make install` and release builds use `mog`. Override
 with `make build NAMESPACE=<name>`.
 
 ### Signing development builds on macOS
@@ -32,14 +32,14 @@ build with the same certificate and identifier keeps one **Always Allow**
 grant for all of them:
 
 ```bash
-scripts/macos-dev-cert.sh                     # once: creates olk-dev-signer
-OLK_CODESIGN_IDENTITY=olk-dev-signer make build sign
+scripts/macos-dev-cert.sh                     # once: creates mog-dev-signer
+MOG_CODESIGN_IDENTITY=mog-dev-signer make build sign
 ```
 
-`OLK_CODESIGN_IDENTITY` takes the name or SHA-1 hash of any code-signing
+`MOG_CODESIGN_IDENTITY` takes the name or SHA-1 hash of any code-signing
 identity in your keychains, including a Developer ID certificate; any
-environment manager can set it. `OLK_CODESIGN_IDENTIFIER` overrides the default
-identifier, `com.rlrghb.olk.dev`. Local builds need no notarization, because
+environment manager can set it. `MOG_CODESIGN_IDENTIFIER` overrides the default
+identifier, `com.dreamorosi.mog.dev`. Local builds need no notarization, because
 macOS checks it only for downloaded files. `make sign` refuses a binary that
 does not report a development namespace, so a release build is never re-signed
 with a local certificate.
@@ -64,7 +64,7 @@ golangci-lint. The lint workflow currently uses golangci-lint v2.11.4.
 
 ## Releases
 
-A `vX.Y.Z` tag publishes Homebrew through the release workflow. The ClawHub
-skill is published separately from a directory containing only `SKILL.md`.
+A `vX.Y.Z` tag attaches the binary archives and `checksums.txt` to a GitHub
+release through the release workflow.
 
 Never commit OAuth tokens, client secrets, generated binaries, or account data.

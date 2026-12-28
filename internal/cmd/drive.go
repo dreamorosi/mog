@@ -10,8 +10,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // allowedDownloadHostSuffixes are trusted host suffixes for pre-authenticated URLs

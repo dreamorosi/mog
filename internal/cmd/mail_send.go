@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 type MailSendCmd struct {

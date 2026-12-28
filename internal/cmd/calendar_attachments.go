@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"path/filepath"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 const (

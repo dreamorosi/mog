@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/msauth"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/msauth"
 )
 
 func seedAliceAccount(t *testing.T, memStore *memSecretsStore) {
@@ -43,7 +43,7 @@ func seedAliceAccount(t *testing.T, memStore *memSecretsStore) {
 }
 
 func TestLoginLogoutInterleaving_SetsDefault(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	t.Setenv("HOME", cacheDir)
@@ -90,7 +90,7 @@ func TestLoginLogoutInterleaving_SetsDefault(t *testing.T) {
 }
 
 func TestLoginLogoutInterleaving_Concurrent(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	t.Setenv("HOME", cacheDir)

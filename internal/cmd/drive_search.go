@@ -3,7 +3,7 @@ package cmd
 // DriveSearchCmd searches files by name or content.
 type DriveSearchCmd struct {
 	Query   string `arg:"" help:"Search query"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 	Top     int32  `help:"Number of results" default:"25" short:"n"`
 }
 

@@ -10,7 +10,7 @@ import (
 	"sync"
 )
 
-// Config represents the olk configuration
+// Config represents the mog configuration
 type Config struct {
 	DefaultAccount string            `json:"default_account,omitempty"`
 	Clients        map[string]Client `json:"clients,omitempty"`

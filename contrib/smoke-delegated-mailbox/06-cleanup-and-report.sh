@@ -12,7 +12,7 @@ section "Stage 6 — cleanup, run ${RUN_ID}"
 # in the shared mailbox are listed below for the operator to remove, either with
 # `mail delete --mailbox` or by hand in Outlook.
 section "Drafts left behind in ${SHARED_MAILBOX}"
-olk_as_private "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail drafts list -n 25 --json --results-only
+mog_as_private "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail drafts list -n 25 --json --results-only
 if [[ "${RUN_STATUS}" -ne 0 ]]; then
   log "FATAL: draft listing failed (exit ${RUN_STATUS}); private command output was withheld from the transcript."
   exit 1
@@ -32,7 +32,7 @@ for row in ${DRAFT_ROWS[@]+"${DRAFT_ROWS[@]}"}; do
   subject="${row#*$'\t'}"
   log "draft: ${subject}"
   if confirm "Delete draft ${id:0:30}... from ${SHARED_MAILBOX}?"; then
-    olk_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail drafts delete "${id}" --force
+    mog_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail drafts delete "${id}" --force
   fi
 done
 

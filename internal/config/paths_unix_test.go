@@ -12,7 +12,7 @@ import (
 func TestFallbackConfigDir_RejectsWrongOwner(t *testing.T) {
 	tmpBase := t.TempDir()
 	t.Setenv("TMPDIR", tmpBase)
-	t.Setenv("OLK_CONFIG_DIR", "")
+	t.Setenv("MOG_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "")
 

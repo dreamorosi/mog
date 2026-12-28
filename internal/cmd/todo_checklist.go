@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // TodoChecklistCmd manages checklist items within a task.
@@ -18,7 +18,7 @@ type TodoChecklistCmd struct {
 // TodoChecklistListCmd lists checklist items in a task.
 type TodoChecklistListCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoChecklistListCmd) Run(ctx *RunContext) error {
@@ -67,7 +67,7 @@ func (c *TodoChecklistListCmd) Run(ctx *RunContext) error {
 type TodoChecklistCreateCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
 	Name   string `help:"Checklist item name" required:"" short:"n"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoChecklistCreateCmd) Run(ctx *RunContext) error {
@@ -103,7 +103,7 @@ func (c *TodoChecklistCreateCmd) Run(ctx *RunContext) error {
 type TodoChecklistToggleCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
 	ItemID string `arg:"" help:"Checklist item ID"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoChecklistToggleCmd) Run(ctx *RunContext) error {
@@ -140,7 +140,7 @@ type TodoChecklistUpdateCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
 	ItemID string `arg:"" help:"Checklist item ID"`
 	Name   string `help:"New name" short:"n"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoChecklistUpdateCmd) Run(ctx *RunContext) error {
@@ -185,7 +185,7 @@ func (c *TodoChecklistUpdateCmd) Run(ctx *RunContext) error {
 type TodoChecklistDeleteCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
 	ItemID string `arg:"" help:"Checklist item ID"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoChecklistDeleteCmd) Run(ctx *RunContext) error { //nolint:dupl // same steps as the linked-resource delete; each command needs its own Run

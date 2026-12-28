@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 type signalPromptStore struct {
@@ -32,9 +32,9 @@ func (*signalPromptStore) Delete(string) error      { return nil }
 func (*signalPromptStore) Keys() ([]string, error)  { return nil, nil }
 
 func TestMCPStorePromptSIGTERM(t *testing.T) {
-	if os.Getenv("OLK_TEST_MCP_SIGNAL_HELPER") == "1" {
+	if os.Getenv("MOG_TEST_MCP_SIGNAL_HELPER") == "1" {
 		newKeyringStore = func(ctx context.Context) (secrets.Store, error) {
-			return &signalPromptStore{ctx: ctx, ready: os.Getenv("OLK_TEST_MCP_READY")}, nil
+			return &signalPromptStore{ctx: ctx, ready: os.Getenv("MOG_TEST_MCP_READY")}, nil
 		}
 		err := (&MCPCmd{}).Run(&RunContext{Flags: &RootFlags{Account: "alice@example.com"}})
 		if err != nil {
@@ -45,7 +45,7 @@ func TestMCPStorePromptSIGTERM(t *testing.T) {
 	dir := t.TempDir()
 	ready := filepath.Join(dir, "ready")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestMCPStorePromptSIGTERM$")
-	cmd.Env = append(os.Environ(), "OLK_TEST_MCP_SIGNAL_HELPER=1", "OLK_TEST_MCP_READY="+ready, "OLK_CONFIG_DIR="+dir)
+	cmd.Env = append(os.Environ(), "MOG_TEST_MCP_SIGNAL_HELPER=1", "MOG_TEST_MCP_READY="+ready, "MOG_CONFIG_DIR="+dir)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)

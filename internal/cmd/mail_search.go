@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/rlrghb/olkcli/internal/outfmt"
+import "github.com/dreamorosi/mog/internal/outfmt"
 
 type MailSearchCmd struct {
 	Query string `arg:"" help:"Search query — supports KQL operators (from:, subject:, hasAttachment:, etc.)"`

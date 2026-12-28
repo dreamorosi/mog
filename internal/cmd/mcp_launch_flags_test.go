@@ -102,7 +102,7 @@ func TestRootFlagsAreAllClassifiedForMCP(t *testing.T) {
 
 // The classification above is only a promise; this checks applyLaunchEnv keeps
 // it. Every carried field is set to a distinctive launch value against a CLI
-// holding a different one, which is what an ambient OLK_* variable surviving the
+// holding a different one, which is what an ambient MOG_* variable surviving the
 // per-call parse looks like.
 func TestApplyLaunchEnv_CarriesEveryClassifiedField(t *testing.T) {
 	env := &callEnv{
@@ -153,7 +153,7 @@ func TestApplyLaunchEnv_CarriesEveryClassifiedField(t *testing.T) {
 
 // The launch snapshot replaces rather than supplements. An empty or false launch
 // value is the operator's answer, so it must clear whatever the per-call parse
-// picked up from the environment — which is where the ambient OLK_* variables
+// picked up from the environment — which is where the ambient MOG_* variables
 // re-enter. --concise is the exception, being the one flag a call may set itself.
 func TestApplyLaunchEnv_SnapshotReplacesAmbientValues(t *testing.T) {
 	ambient := &CLI{}
@@ -198,14 +198,14 @@ func TestApplyLaunchEnv_SnapshotReplacesAmbientValues(t *testing.T) {
 }
 
 // The same thing through a real parse, which is where the ambient variables
-// actually arrive: kong re-reads every OLK_* on each tool call.
+// actually arrive: kong re-reads every MOG_* on each tool call.
 func TestPrepareCall_AmbientEnvironmentCannotOutrankTheLaunchLine(t *testing.T) {
-	t.Setenv("OLK_ACCOUNT", "ambient@example.com")
-	t.Setenv("OLK_MAILBOX", "ambient-box@example.com")
-	t.Setenv("OLK_VERBOSE", "true")
-	t.Setenv("OLK_DRY_RUN", "true")
-	t.Setenv("OLK_NO_WRITE", "true")
-	t.Setenv("OLK_NO_SEND", "true")
+	t.Setenv("MOG_ACCOUNT", "ambient@example.com")
+	t.Setenv("MOG_MAILBOX", "ambient-box@example.com")
+	t.Setenv("MOG_VERBOSE", "true")
+	t.Setenv("MOG_DRY_RUN", "true")
+	t.Setenv("MOG_NO_WRITE", "true")
+	t.Setenv("MOG_NO_SEND", "true")
 
 	b := &toolBinding{
 		name: "mail_list",
@@ -223,16 +223,16 @@ func TestPrepareCall_AmbientEnvironmentCannotOutrankTheLaunchLine(t *testing.T) 
 		t.Fatalf("prepareCall: %v", err)
 	}
 	if cli.Account != "" {
-		t.Errorf("account = %q; an ambient OLK_ACCOUNT must not outrank a launch line that named none", cli.Account)
+		t.Errorf("account = %q; an ambient MOG_ACCOUNT must not outrank a launch line that named none", cli.Account)
 	}
 	if cli.Mailbox != "" {
-		t.Errorf("mailbox = %q; an ambient OLK_MAILBOX must not redirect a call", cli.Mailbox)
+		t.Errorf("mailbox = %q; an ambient MOG_MAILBOX must not redirect a call", cli.Mailbox)
 	}
 	if cli.Verbose {
-		t.Error("an ambient OLK_VERBOSE must not enable logging the operator turned off")
+		t.Error("an ambient MOG_VERBOSE must not enable logging the operator turned off")
 	}
 	if cli.DryRun {
-		t.Error("an ambient OLK_DRY_RUN must not silently neuter every write")
+		t.Error("an ambient MOG_DRY_RUN must not silently neuter every write")
 	}
 	// The guards matter most: registration filtered the tool list on the launch
 	// values, so enforcement picking up different ones would disagree with what

@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // MailFlagCmd sets the follow-up flag on a message

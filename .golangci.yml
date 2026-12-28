@@ -61,7 +61,7 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - github.com/rlrghb/olkcli
+        - github.com/dreamorosi/mog
   exclusions:
     generated: lax
     paths:

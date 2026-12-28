@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/rlrghb/olkcli/internal/outfmt"
+import "github.com/dreamorosi/mog/internal/outfmt"
 
 // MailDeltaCmd performs an incremental sync of a mail folder via Graph's delta
 // endpoint. Omit --token for a fresh sync; pass the returned token next time to

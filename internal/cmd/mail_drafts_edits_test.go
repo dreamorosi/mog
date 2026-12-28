@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 func TestDraftUpdateCommandClearAndOmit(t *testing.T) {

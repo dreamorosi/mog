@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // TodoCmd is the top-level command group for Microsoft To Do tasks.
@@ -159,7 +159,7 @@ func (c *TodoListsDeleteCmd) Run(ctx *RunContext) error {
 
 // TodoListCmd lists tasks in a task list.
 type TodoListCmd struct {
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 	Top    int32  `help:"Number of tasks to return" default:"25" short:"n"`
 	Status string `help:"Filter by status" enum:"notStarted,inProgress,completed,waitingOnOthers,deferred," default:""`
 }
@@ -209,7 +209,7 @@ func (c *TodoListCmd) Run(ctx *RunContext) error {
 // TodoGetCmd gets details of a single task.
 type TodoGetCmd struct {
 	ID   string `arg:"" help:"Task ID"`
-	List string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoGetCmd) Run(ctx *RunContext) error {
@@ -274,7 +274,7 @@ func (c *TodoGetCmd) Run(ctx *RunContext) error {
 
 // TodoCreateCmd creates a new task.
 type TodoCreateCmd struct {
-	List       string   `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List       string   `help:"Task list ID" env:"MOG_TODO_LIST"`
 	Title      string   `help:"Task title" required:"" short:"t"`
 	Due        string   `help:"Due date (ISO 8601, e.g. 2024-12-31)" short:"d"`
 	Start      string   `help:"Start date (ISO 8601)" short:"s"`
@@ -339,7 +339,7 @@ func (c *TodoCreateCmd) Run(ctx *RunContext) error {
 // TodoCompleteCmd marks a task as complete.
 type TodoCompleteCmd struct {
 	ID   string `arg:"" help:"Task ID"`
-	List string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoCompleteCmd) Run(ctx *RunContext) error {
@@ -374,7 +374,7 @@ func (c *TodoCompleteCmd) Run(ctx *RunContext) error {
 // TodoUpdateCmd updates a task's properties.
 type TodoUpdateCmd struct {
 	ID         string   `arg:"" help:"Task ID"`
-	List       string   `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List       string   `help:"Task list ID" env:"MOG_TODO_LIST"`
 	Title      string   `help:"New title" short:"t"`
 	Due        string   `help:"New due date (ISO 8601, or 'none' to clear)" short:"d"`
 	Start      string   `help:"New start date (ISO 8601, or 'none' to clear)" short:"s"`
@@ -474,7 +474,7 @@ func (c *TodoUpdateCmd) Run(ctx *RunContext) error {
 // TodoDeleteCmd deletes a task.
 type TodoDeleteCmd struct {
 	ID   string `arg:"" help:"Task ID"`
-	List string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoDeleteCmd) Run(ctx *RunContext) error {

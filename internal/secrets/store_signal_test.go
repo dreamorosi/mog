@@ -93,14 +93,14 @@ func TestKeyringPasswordPromptExitsOnSIGTERM(t *testing.T) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestKeyringPasswordPromptSIGTERMHelper$")
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "OLK_KEYRING_PASSWORD=") {
+		if strings.HasPrefix(kv, "MOG_KEYRING_PASSWORD=") {
 			continue
 		}
 		env = append(env, kv)
 	}
 	env = append(env,
-		"OLK_TEST_KEYRING_SIGNAL_HELPER=1",
-		"OLK_TEST_KEYRING_DIR="+dir,
+		"MOG_TEST_KEYRING_SIGNAL_HELPER=1",
+		"MOG_TEST_KEYRING_DIR="+dir,
 	)
 	cmd.Env = env
 
@@ -165,7 +165,7 @@ func TestKeyringPasswordPromptExitsOnSIGTERM(t *testing.T) {
 }
 
 func TestKeyringPasswordPromptSIGTERMHelper(t *testing.T) {
-	if os.Getenv("OLK_TEST_KEYRING_SIGNAL_HELPER") != "1" {
+	if os.Getenv("MOG_TEST_KEYRING_SIGNAL_HELPER") != "1" {
 		return
 	}
 	os.Exit(runKeyringPasswordPromptSIGTERMHelper())
@@ -200,7 +200,7 @@ func runKeyringPasswordPromptSIGTERMHelper() int {
 		return nil, nil
 	}
 
-	cfg := keyringConfig(os.Getenv("OLK_TEST_KEYRING_DIR"), func(prompt string) (string, error) {
+	cfg := keyringConfig(os.Getenv("MOG_TEST_KEYRING_DIR"), func(prompt string) (string, error) {
 		return stderrPromptWithContext(baseCtx, prompt)
 	})
 	cfg.AllowedBackends = []keyring.BackendType{keyring.FileBackend}

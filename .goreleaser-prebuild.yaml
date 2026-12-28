@@ -1,15 +1,15 @@
 version: 2
 
-project_name: olk
+project_name: mog
 
 before:
   hooks:
     - go mod tidy
 
 builds:
-  - id: olk-other
-    main: ./cmd/olk
-    binary: olk
+  - id: mog-other
+    main: ./cmd/mog
+    binary: mog
     env:
       - CGO_ENABLED=0
     goos:
@@ -20,12 +20,12 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/rlrghb/olkcli/internal/cmd.Version={{.Version}}
-      - -X github.com/rlrghb/olkcli/internal/cmd.Commit={{.Commit}}
-      - -X github.com/rlrghb/olkcli/internal/cmd.Date={{.Date}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Version={{.Version}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Commit={{.Commit}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Date={{.Date}}
 
 archives:
-  - name_template: "olk_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - name_template: "mog_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats:
       - tar.gz
     format_overrides:

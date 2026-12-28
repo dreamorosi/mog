@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/msauth"
+	"github.com/dreamorosi/mog/internal/msauth"
 )
 
 func TestLoginEarlierBudgetGetsExplanation(t *testing.T) {

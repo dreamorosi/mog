@@ -71,7 +71,7 @@ func TestWriteCommandErrorIncludesMessageForLocalFailureInJSON(t *testing.T) {
 	t.Parallel()
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	const msg = "no account configured. Run 'olk auth login' first"
+	const msg = "no account configured. Run 'mog auth login' first"
 
 	writeCommandError(
 		true,

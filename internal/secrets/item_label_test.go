@@ -5,13 +5,13 @@ import (
 
 	"github.com/99designs/keyring"
 
-	"github.com/rlrghb/olkcli/internal/config"
+	"github.com/dreamorosi/mog/internal/config"
 )
 
 func TestItemLabelNamesTheAccountForTokens(t *testing.T) {
 	tests := []struct{ key, want string }{
-		{TokenKey("Someone@Example.com"), "olk token for someone@example.com"},
-		{"olk:other", "olk olk:other"},
+		{TokenKey("Someone@Example.com"), "mog token for someone@example.com"},
+		{"mog:other", "mog mog:other"},
 	}
 	for _, tc := range tests {
 		if got := ItemLabel(tc.key); got != tc.want {
@@ -28,10 +28,10 @@ func useNamespace(t *testing.T, ns string) {
 }
 
 func TestItemLabelNamesTheBuildNamespace(t *testing.T) {
-	useNamespace(t, "olk-dev")
+	useNamespace(t, "mog-dev")
 	tests := []struct{ key, want string }{
-		{TokenKey("someone@example.com"), "olk-dev token for someone@example.com"},
-		{"olk:other", "olk-dev olk:other"},
+		{TokenKey("someone@example.com"), "mog-dev token for someone@example.com"},
+		{"mog:other", "mog-dev mog:other"},
 	}
 	for _, tc := range tests {
 		if got := ItemLabel(tc.key); got != tc.want {
@@ -42,8 +42,8 @@ func TestItemLabelNamesTheBuildNamespace(t *testing.T) {
 
 func TestKeyringConfigKeepsReleaseStorageNames(t *testing.T) {
 	cfg := keyringConfig(t.TempDir(), nil)
-	if cfg.ServiceName != "olk" || cfg.LibSecretCollectionName != "olk" || cfg.WinCredPrefix != "olk" {
-		t.Fatalf("release config = service %q, collection %q, wincred %q; want olk for all",
+	if cfg.ServiceName != "mog" || cfg.LibSecretCollectionName != "mog" || cfg.WinCredPrefix != "mog" {
+		t.Fatalf("release config = service %q, collection %q, wincred %q; want mog for all",
 			cfg.ServiceName, cfg.LibSecretCollectionName, cfg.WinCredPrefix)
 	}
 	if cfg.PassPrefix != "" {
@@ -52,7 +52,7 @@ func TestKeyringConfigKeepsReleaseStorageNames(t *testing.T) {
 }
 
 func TestKeyringConfigSeparatesADevelopmentNamespace(t *testing.T) {
-	useNamespace(t, "olk-dev")
+	useNamespace(t, "mog-dev")
 	cfg := keyringConfig(t.TempDir(), nil)
 	for name, got := range map[string]string{
 		"ServiceName":             cfg.ServiceName,
@@ -60,8 +60,8 @@ func TestKeyringConfigSeparatesADevelopmentNamespace(t *testing.T) {
 		"WinCredPrefix":           cfg.WinCredPrefix,
 		"PassPrefix":              cfg.PassPrefix,
 	} {
-		if got != "olk-dev" {
-			t.Errorf("%s = %q, want olk-dev", name, got)
+		if got != "mog-dev" {
+			t.Errorf("%s = %q, want mog-dev", name, got)
 		}
 	}
 }

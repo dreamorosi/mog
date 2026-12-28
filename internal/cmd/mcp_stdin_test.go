@@ -57,7 +57,7 @@ func TestMCPBodyToolsNeverReadStdin(t *testing.T) {
 				t.Fatalf("server connect: %v", err)
 			}
 			defer func() { _ = ss.Close() }()
-			cs, err := mcp.NewClient(&mcp.Implementation{Name: "olk-test", Version: "v0"}, nil).Connect(ctx, clientT, nil)
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "mog-test", Version: "v0"}, nil).Connect(ctx, clientT, nil)
 			if err != nil {
 				t.Fatalf("client connect: %v", err)
 			}

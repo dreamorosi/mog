@@ -3,7 +3,7 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveShareCmd creates a sharing link for an item.
@@ -11,12 +11,12 @@ type DriveShareCmd struct {
 	ID      string `arg:"" help:"Item ID"`
 	Type    string `help:"Link type" enum:"view,edit" default:"view" short:"t"`
 	Scope   string `help:"Link scope" enum:"anonymous,organization" default:"anonymous" short:"s"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveShareCmd) Run(ctx *RunContext) error {
 	if looksLikePath(c.ID) {
-		return fmt.Errorf("argument looks like a path; use 'olk drive ls %s' to find item IDs", c.ID)
+		return fmt.Errorf("argument looks like a path; use 'mog drive ls %s' to find item IDs", c.ID)
 	}
 
 	driveID, err := resolveDriveID(ctx, c.DriveID)

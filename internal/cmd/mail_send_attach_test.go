@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 func createSparseTestFile(t *testing.T, dir, name string, size int64) string {

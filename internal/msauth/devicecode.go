@@ -84,7 +84,7 @@ type TokenResponse struct {
 // ErrDeviceCodeExpired is returned when the device code expires before the user
 // finishes signing in. Without it the caller sees a bare "context deadline
 // exceeded", which does not tell the user what happened or what to do next.
-var ErrDeviceCodeExpired = errors.New("the sign-in code expired before sign-in was completed; run 'olk auth login' again to get a new code")
+var ErrDeviceCodeExpired = errors.New("the sign-in code expired before sign-in was completed; run 'mog auth login' again to get a new code")
 
 // pollStopped reports code expiry only when the code's own timer fired.
 // Earlier caller deadlines and explicit cancellation keep their original errors.

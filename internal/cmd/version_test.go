@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rlrghb/olkcli/internal/config"
+	"github.com/dreamorosi/mog/internal/config"
 )
 
 func TestVersionJSONAdvertisesStructuredMailCapabilities(t *testing.T) {
@@ -62,7 +62,7 @@ func TestVersionJSONAdvertisesStructuredMailCapabilities(t *testing.T) {
 
 func TestVersionReportsTheStorageNamespace(t *testing.T) {
 	orig := config.Namespace
-	config.Namespace = "olk-dev"
+	config.Namespace = "mog-dev"
 	t.Cleanup(func() { config.Namespace = orig })
 
 	stdout, _, err := captureStd(func() error {
@@ -77,8 +77,8 @@ func TestVersionReportsTheStorageNamespace(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimSpace(stdout)), &got); err != nil {
 		t.Fatalf("decoding version JSON: %v\n%s", err, stdout)
 	}
-	if got.Namespace != "olk-dev" {
-		t.Fatalf("namespace = %q, want olk-dev", got.Namespace)
+	if got.Namespace != "mog-dev" {
+		t.Fatalf("namespace = %q, want mog-dev", got.Namespace)
 	}
 
 	text, _, err := captureStd(func() error {
@@ -87,7 +87,7 @@ func TestVersionReportsTheStorageNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("VersionCmd.Run() error = %v", err)
 	}
-	if !strings.Contains(text, "namespace: olk-dev") {
+	if !strings.Contains(text, "namespace: mog-dev") {
 		t.Fatalf("text output does not name the namespace:\n%s", text)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // TodoAttachCmd manages file attachments on tasks.
@@ -20,7 +20,7 @@ type TodoAttachCmd struct {
 // TodoAttachListCmd lists attachments on a task.
 type TodoAttachListCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoAttachListCmd) Run(ctx *RunContext) error {
@@ -74,7 +74,7 @@ func (c *TodoAttachListCmd) Run(ctx *RunContext) error {
 type TodoAttachUploadCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
 	File   string `arg:"" help:"File to upload" type:"existingfile"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoAttachUploadCmd) Run(ctx *RunContext) error {
@@ -130,7 +130,7 @@ type TodoAttachDownloadCmd struct {
 	TaskID       string `arg:"" help:"Task ID"`
 	AttachmentID string `arg:"" help:"Attachment ID"`
 	Out          string `help:"Output directory for download" default:"." type:"path"`
-	List         string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List         string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoAttachDownloadCmd) Run(ctx *RunContext) error {
@@ -178,7 +178,7 @@ func (c *TodoAttachDownloadCmd) Run(ctx *RunContext) error {
 type TodoAttachDeleteCmd struct {
 	TaskID       string `arg:"" help:"Task ID"`
 	AttachmentID string `arg:"" help:"Attachment ID"`
-	List         string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List         string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoAttachDeleteCmd) Run(ctx *RunContext) error {

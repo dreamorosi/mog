@@ -12,12 +12,12 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/msauth"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/msauth"
 )
 
 func TestAuthCleanOrphanedTokenInvalidatesCachedCredential(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	t.Setenv("HOME", cacheDir)
@@ -60,7 +60,7 @@ func TestAuthCleanOrphanedTokenInvalidatesCachedCredential(t *testing.T) {
 }
 
 func TestAuthCleanOrphanedTokenFailsWhenEpochWriteFails(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	cacheDir := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cacheDir)
 	t.Setenv("HOME", cacheDir)

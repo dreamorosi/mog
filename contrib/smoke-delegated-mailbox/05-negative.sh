@@ -35,7 +35,7 @@ fact "negative.mailbox" "${NO_ACCESS_MAILBOX}"
 section "Confirm the premise before relying on it"
 # Everything below assumes this mailbox is unreachable. Access changes, and a
 # stale assumption here is what turns a negative test into an unintended write.
-olk_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail folders >/dev/null
+mog_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail folders >/dev/null
 if [[ "${RUN_STATUS}" -eq 0 ]]; then
   fact "negative.premise" "BROKEN — ${SEND_ACCOUNT} can now read ${NO_ACCESS_MAILBOX}"
   log "FATAL: this stage sends as a mailbox it expects to be refused, and that"
@@ -56,7 +56,7 @@ section "Send as a mailbox with no delegation"
 # This is the case the hint text was written for. It should name all three
 # grants — Mail.Send.Shared, Send As or Send on Behalf Of, and Full Access —
 # because holding one tells the reader nothing about the other two.
-olk_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail send \
+mog_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail send \
   -t "${RECIPIENT}" -s "[${TAG}] should be refused" \
   -b "If this arrives, the refusal did not happen and that is the finding."
 if [[ "${RUN_STATUS}" -eq 0 ]]; then
@@ -69,7 +69,7 @@ section "Create a draft in a mailbox with no delegation"
 # The draft path needs a different pair of grants from the send path, so its
 # refusal should read differently. If both produce the same text, one of them is
 # misleading.
-olk_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail drafts create \
+mog_as "${SEND_ACCOUNT}" "${NO_ACCESS_MAILBOX}" mail drafts create \
   -t "${RECIPIENT}" -s "[${TAG}] should be refused" -b "should be refused"
 if [[ "${RUN_STATUS}" -eq 0 ]]; then
   fact "negative.draft" "NOT REFUSED — a draft was left in ${NO_ACCESS_MAILBOX}; delete it"
@@ -80,7 +80,7 @@ fi
 section "A malformed mailbox value"
 # Validation happens before anything reaches Graph, so this one is safe to run
 # unconditionally and --dry-run does not weaken it.
-olk_as "${SEND_ACCOUNT}" "not-an-address" --dry-run \
+mog_as "${SEND_ACCOUNT}" "not-an-address" --dry-run \
   mail send -t "${RECIPIENT}" -s "[${TAG}] malformed" -b "x"
 assert_refused "negative.malformed_mailbox" "invalid --mailbox"
 

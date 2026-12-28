@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 // resolveMailboxTarget validates the --mailbox value and returns it for use in

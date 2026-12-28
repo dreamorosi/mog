@@ -157,10 +157,10 @@ func (e *argvError) Unwrap() error { return e.err }
 //
 // Restoring conditionally looks safer and is not. No tool offers an account, a
 // timeout or a mailbox, so a value surviving the reparse can only have come from
-// an ambient OLK_* variable, which kong re-reads every time. Skipping the empty
+// an ambient MOG_* variable, which kong re-reads every time. Skipping the empty
 // case lets that variable through: a server started with `--account=` against an
-// ambient OLK_ACCOUNT ran every call as the ambient identity, and `--verbose=false`
-// against an ambient OLK_VERBOSE logged anyway. The guards matter most here,
+// ambient MOG_ACCOUNT ran every call as the ambient identity, and `--verbose=false`
+// against an ambient MOG_VERBOSE logged anyway. The guards matter most here,
 // because registration already filtered the tool list using the launch values —
 // restoring anything else would leave enforcement disagreeing with what was
 // advertised.
@@ -344,7 +344,7 @@ const (
 // missingScopeAction is the advice for a failure a fresh login can fix, as
 // distinct from an Exchange delegation, which it cannot.
 const missingScopeAction = "the signed-in token may lack a required scope; " +
-	"re-run `olk auth login --scope <Scope>` (add --enterprise for work/school-only scopes)"
+	"re-run `mog auth login --scope <Scope>` (add --enterprise for work/school-only scopes)"
 
 // classifyError maps a free-text error into a stable code and a recovery action.
 // Codes mirror common Graph failure modes (auth/scope/not-found/throttling) so
@@ -368,7 +368,7 @@ func classifyError(msg string) (code, action string) {
 		strings.Contains(msg, "no account"),
 		strings.Contains(msg, "InvalidAuthenticationToken"),
 		strings.Contains(msg, "401"):
-		return codeUnauthenticated, "run `olk auth login` first (or re-run it if the token expired)"
+		return codeUnauthenticated, "run `mog auth login` first (or re-run it if the token expired)"
 	// A scope Graph names outright is fixable by signing in again, so it is
 	// matched before the delegated-send case below, which mentions scope names
 	// in its own advice and would otherwise swallow it.
@@ -425,7 +425,7 @@ func buildArgv(b *toolBinding, args map[string]any) ([]string, error) {
 	}
 
 	// Honor the synthetic concise flag injected into read-tool schemas: it maps
-	// to olk's global --concise rather than a per-command flag.
+	// to mog's global --concise rather than a per-command flag.
 	if b.readOnly() {
 		if on, _ := asBool(args[conciseArg]); on {
 			argv = append(argv, "--concise")
@@ -463,7 +463,7 @@ func buildArgv(b *toolBinding, args map[string]any) ([]string, error) {
 		}
 		mailbox = chosen
 	}
-	// Appended even when empty. Kong re-reads OLK_MAILBOX on every parse, so
+	// Appended even when empty. Kong re-reads MOG_MAILBOX on every parse, so
 	// omitting the flag is not the same as clearing it: a server launched with no
 	// mailbox would otherwise inherit whatever the operator's shell happened to
 	// export.

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 type CalendarFindTimesCmd struct {

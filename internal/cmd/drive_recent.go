@@ -2,7 +2,7 @@ package cmd
 
 // DriveRecentCmd lists recently accessed files.
 type DriveRecentCmd struct {
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveRecentCmd) Run(ctx *RunContext) error {

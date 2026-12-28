@@ -11,12 +11,12 @@ import (
 // saveScope confines the local files an MCP tool call may write. The CLI has
 // none, so its --out paths are the operator's own choice; an MCP call's paths
 // are the agent's, and the agent reads untrusted mail, so they must stay under
-// the directory the operator named with `olk mcp --download-dir`.
+// the directory the operator named with `mog mcp --download-dir`.
 //
 // Every directory it creates and every file it opens goes through an os.Root
 // held for the server's lifetime, so a directory swapped for a symlink between
 // one step and the next still cannot lead outside. It lives on RunContext, not
-// RootFlags, so no tool argument or OLK_* variable can reach it.
+// RootFlags, so no tool argument or MOG_* variable can reach it.
 type saveScope struct {
 	path    string   // resolved --download-dir; empty refuses every save
 	root    *os.Root // nil in a dry run, which creates nothing
@@ -35,7 +35,7 @@ func newSaveScope(dir string, noWrite, dryRun bool) (*saveScope, error) {
 	case noWrite:
 		return &saveScope{refusal: "--no-write forbids saving files"}, nil
 	case dir == "":
-		return &saveScope{refusal: "start `olk mcp` with --download-dir to allow it"}, nil
+		return &saveScope{refusal: "start `mog mcp` with --download-dir to allow it"}, nil
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {

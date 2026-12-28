@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 func TestReadLocalFile(t *testing.T) {

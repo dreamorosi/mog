@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 func TestCalendarOriginalTimeZones(t *testing.T) {

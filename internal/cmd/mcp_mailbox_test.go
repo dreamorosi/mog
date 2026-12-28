@@ -131,7 +131,7 @@ func TestApplyLaunchEnv_CarriesGlobals(t *testing.T) {
 	}
 
 	// No tool offers an account or a timeout, so a value surviving the per-call
-	// parse came from an ambient OLK_* variable. The operator's command line must
+	// parse came from an ambient MOG_* variable. The operator's command line must
 	// outrank it, or a stray environment variable silently redirects every call to
 	// another identity. TestApplyLaunchEnv_SnapshotReplacesAmbientValues covers the
 	// harder half of that: an empty launch value must clear the ambient one too.
@@ -257,7 +257,7 @@ func connectMailboxE2E(t *testing.T, allowed ...string) *mcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = ss.Close() })
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "olk-test", Version: "v0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "mog-test", Version: "v0"}, nil)
 	cs, err := client.Connect(ctx, clientT, nil)
 	if err != nil {
 		t.Fatalf("client connect: %v", err)

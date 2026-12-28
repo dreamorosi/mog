@@ -313,9 +313,9 @@ func TestAtomicFileKeyringCrashHelper(t *testing.T) {
 		return
 	}
 
-	dir := os.Getenv("OLK_TEST_KEYRING_DIR")
-	key := os.Getenv("OLK_TEST_KEY")
-	data := os.Getenv("OLK_TEST_DATA")
+	dir := os.Getenv("MOG_TEST_KEYRING_DIR")
+	key := os.Getenv("MOG_TEST_KEY")
+	data := os.Getenv("MOG_TEST_DATA")
 
 	ring, err := newAtomicFileKeyring(&keyring.Config{
 		FileDir:          dir,
@@ -337,9 +337,9 @@ func runCrashBeforeCommit(t *testing.T, dir, key, data string) {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAtomicFileKeyringCrashHelper$")
 	cmd.Env = append(os.Environ(),
 		"GO_WANT_HELPER_PROCESS=1",
-		"OLK_TEST_KEYRING_DIR="+dir,
-		"OLK_TEST_KEY="+key,
-		"OLK_TEST_DATA="+data,
+		"MOG_TEST_KEYRING_DIR="+dir,
+		"MOG_TEST_KEY="+key,
+		"MOG_TEST_DATA="+data,
 	)
 	if err := cmd.Run(); err == nil {
 		t.Fatal("crash helper exited with code 0, want non-zero")
@@ -657,10 +657,10 @@ func TestAtomicFileKeyringCrossProcessInitHelper(t *testing.T) {
 		return
 	}
 
-	dir := os.Getenv("OLK_TEST_KEYRING_DIR")
-	key := os.Getenv("OLK_TEST_KEY")
-	data := os.Getenv("OLK_TEST_DATA")
-	readyFile := os.Getenv("OLK_TEST_READY_FILE")
+	dir := os.Getenv("MOG_TEST_KEYRING_DIR")
+	key := os.Getenv("MOG_TEST_KEY")
+	data := os.Getenv("MOG_TEST_DATA")
+	readyFile := os.Getenv("MOG_TEST_READY_FILE")
 
 	ring, err := newAtomicFileKeyring(&keyring.Config{
 		FileDir:          dir,
@@ -693,9 +693,9 @@ func TestAtomicFileKeyringCrossProcessRemoveHelper(t *testing.T) {
 		return
 	}
 
-	dir := os.Getenv("OLK_TEST_KEYRING_DIR")
-	key := os.Getenv("OLK_TEST_KEY")
-	wantNotExist := os.Getenv("OLK_TEST_WANT_NOT_EXIST") == "1"
+	dir := os.Getenv("MOG_TEST_KEYRING_DIR")
+	key := os.Getenv("MOG_TEST_KEY")
+	wantNotExist := os.Getenv("MOG_TEST_WANT_NOT_EXIST") == "1"
 
 	ring, err := newAtomicFileKeyring(&keyring.Config{
 		FileDir:          dir,
@@ -745,10 +745,10 @@ func TestAtomicFileKeyringCrossProcessDifferentTempDirs(t *testing.T) {
 	writerCmd := exec.Command(os.Args[0], "-test.run=^TestAtomicFileKeyringCrossProcessInitHelper$")
 	writerCmd.Env = append(envWithTempDir(os.Environ(), tmpA),
 		"GO_WANT_CROSS_PROCESS_INIT_HELPER=1",
-		"OLK_TEST_KEYRING_DIR="+dir,
-		"OLK_TEST_KEY="+key,
-		"OLK_TEST_DATA=persisted-token",
-		"OLK_TEST_READY_FILE="+readyFile,
+		"MOG_TEST_KEYRING_DIR="+dir,
+		"MOG_TEST_KEY="+key,
+		"MOG_TEST_DATA=persisted-token",
+		"MOG_TEST_READY_FILE="+readyFile,
 	)
 	writerStdin, err := writerCmd.StdinPipe()
 	if err != nil {
@@ -767,9 +767,9 @@ func TestAtomicFileKeyringCrossProcessDifferentTempDirs(t *testing.T) {
 	sweeperCmd := exec.Command(os.Args[0], "-test.run=^TestAtomicFileKeyringCrossProcessRemoveHelper$")
 	sweeperCmd.Env = append(envWithTempDir(os.Environ(), tmpB),
 		"GO_WANT_CROSS_PROCESS_REMOVE_HELPER=1",
-		"OLK_TEST_KEYRING_DIR="+dir,
-		"OLK_TEST_KEY="+otherKey,
-		"OLK_TEST_WANT_NOT_EXIST=1",
+		"MOG_TEST_KEYRING_DIR="+dir,
+		"MOG_TEST_KEY="+otherKey,
+		"MOG_TEST_WANT_NOT_EXIST=1",
 	)
 	if err := sweeperCmd.Start(); err != nil {
 		_ = writerStdin.Close()
@@ -823,11 +823,11 @@ func TestAtomicFileKeyringStagedCrashHelper(t *testing.T) {
 		return
 	}
 
-	dir := os.Getenv("OLK_TEST_KEYRING_DIR")
-	key := os.Getenv("OLK_TEST_KEY")
-	data := os.Getenv("OLK_TEST_DATA")
-	readyFile := os.Getenv("OLK_TEST_READY_FILE")
-	crash := os.Getenv("OLK_TEST_CRASH") == "1"
+	dir := os.Getenv("MOG_TEST_KEYRING_DIR")
+	key := os.Getenv("MOG_TEST_KEY")
+	data := os.Getenv("MOG_TEST_DATA")
+	readyFile := os.Getenv("MOG_TEST_READY_FILE")
+	crash := os.Getenv("MOG_TEST_CRASH") == "1"
 
 	ring, err := newAtomicFileKeyring(&keyring.Config{
 		FileDir:          dir,
@@ -871,11 +871,11 @@ func TestAtomicFileKeyringRemoveCoordinatesWithInFlightWrite(t *testing.T) {
 		writerCmd := exec.Command(os.Args[0], "-test.run=^TestAtomicFileKeyringStagedCrashHelper$")
 		writerCmd.Env = append(os.Environ(),
 			"GO_WANT_STAGED_CRASH_HELPER=1",
-			"OLK_TEST_KEYRING_DIR="+dir,
-			"OLK_TEST_KEY="+key,
-			"OLK_TEST_DATA=staged-token",
-			"OLK_TEST_READY_FILE="+readyFile,
-			"OLK_TEST_CRASH=1",
+			"MOG_TEST_KEYRING_DIR="+dir,
+			"MOG_TEST_KEY="+key,
+			"MOG_TEST_DATA=staged-token",
+			"MOG_TEST_READY_FILE="+readyFile,
+			"MOG_TEST_CRASH=1",
 		)
 		writerStdin, err := writerCmd.StdinPipe()
 		if err != nil {
@@ -944,11 +944,11 @@ func TestAtomicFileKeyringRemoveCoordinatesWithInFlightWrite(t *testing.T) {
 		writerCmd := exec.Command(os.Args[0], "-test.run=^TestAtomicFileKeyringStagedCrashHelper$")
 		writerCmd.Env = append(os.Environ(),
 			"GO_WANT_STAGED_CRASH_HELPER=1",
-			"OLK_TEST_KEYRING_DIR="+dir,
-			"OLK_TEST_KEY="+key,
-			"OLK_TEST_DATA=new-token",
-			"OLK_TEST_READY_FILE="+readyFile,
-			"OLK_TEST_CRASH=0",
+			"MOG_TEST_KEYRING_DIR="+dir,
+			"MOG_TEST_KEY="+key,
+			"MOG_TEST_DATA=new-token",
+			"MOG_TEST_READY_FILE="+readyFile,
+			"MOG_TEST_CRASH=0",
 		)
 		writerStdin, err := writerCmd.StdinPipe()
 		if err != nil {

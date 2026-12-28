@@ -1,31 +1,31 @@
 # CLAUDE.md
 
-This file provides context for Claude Code when working on the olk project.
+This file provides context for Claude Code when working on the mog project.
 
 ## What is this project?
 
-`olk` is a CLI tool for Microsoft Outlook and OneDrive via the Microsoft Graph API. It provides terminal access to email, calendar, contacts, tasks, and OneDrive files for both personal Microsoft accounts and enterprise Azure AD/Entra ID accounts.
+`mog` is a CLI tool for Microsoft Outlook and OneDrive via the Microsoft Graph API. It provides terminal access to email, calendar, contacts, tasks, and OneDrive files for both personal Microsoft accounts and enterprise Azure AD/Entra ID accounts.
 
 ## Quick Reference
 
 ```bash
-make build          # Build ./bin/olk (olk-dev namespace: own config and keychain entries)
+make build          # Build ./bin/mog (mog-dev namespace: own config and keychain entries)
 make test           # Run tests
 make lint           # Lint with golangci-lint
 go mod tidy         # After changing dependencies
 ```
 
-> **Validating on macOS:** running a freshly built `./bin/olk` against a real account triggers a macOS Keychain access prompt (each build is a new identity). A human must click **"Always Allow"** — you (an agent) can't dismiss the dialog, so don't treat a first-run hang as a bug; ask the user to approve it.
+> **Validating on macOS:** running a freshly built `./bin/mog` against a real account triggers a macOS Keychain access prompt (each build is a new identity). A human must click **"Always Allow"** — you (an agent) can't dismiss the dialog, so don't treat a first-run hang as a bug; ask the user to approve it.
 
 ## Architecture
 
 - **CLI framework**: `github.com/alecthomas/kong` — commands are Go structs with `Run(ctx *RunContext) error`
 - **Auth**: Raw OAuth2 against `login.microsoftonline.com` — no MSAL. Two flows: device code (default) and authorization-code + PKCE via system browser with a loopback listener (`--browser`, in `internal/msauth/authcode.go`) for tenants whose Conditional Access requires a compliant device or blocks device code. Both use PKCE (RFC 7636). Scopes defined in `internal/msauth/scopes.go`. Enterprise-only scopes (`MailboxSettings.ReadWrite`, `User.ReadBasic.All`) are only requested with `--enterprise` flag — personal accounts cannot consent to them. Token refresh is serialized per-email via `sync.Map` of mutexes to prevent race conditions
 - **API**: Official `msgraph-sdk-go` wrapped in `internal/graphapi/` for ergonomic access
-- **Secrets**: OS keyring via `github.com/99designs/keyring` (macOS Keychain, Linux Secret Service, Windows WinCred). File-backend password prompt writes to stderr (not stdout) to avoid corrupting piped output. Set `OLK_KEYRING_PASSWORD` for headless/non-interactive use
+- **Secrets**: OS keyring via `github.com/99designs/keyring` (macOS Keychain, Linux Secret Service, Windows WinCred). File-backend password prompt writes to stderr (not stdout) to avoid corrupting piped output. Set `MOG_KEYRING_PASSWORD` for headless/non-interactive use
 - **Output**: JSON envelope (`--json`), aligned table (default), TSV (`--plain`)
 - **Provider parity**: calendar JSON supports opt-in `--body-format text|html`, stable/lifecycle metadata, structured attendee responses, and lossless recurrence details. Mail and contact list/get/delta results expose provider synchronization IDs and timestamps. Calendar writes support `--transaction-id`, `--no-reminder`, `--location none`, and `--all-day`/`--timed` with validation.
-- **MCP server**: `olk mcp` (in `internal/cmd/mcp*.go`) runs a stdio Model Context Protocol server exposing a **curated** allowlist of read-first tools (`curatedTools` in `mcp_server.go`) — NOT the whole command tree. Tool calls reparse a rebuilt argv and run in-process with stdout captured under a mutex (`mcp_capture.go`). Read-only by default; `--allow-write <tool>` exposes a named curated safe-write tool (per-tool opt-in). Local file saves (attachments, `.eml`) are confined to `--download-dir` and refused without it (`save_scope.go`; commands write via `ctx.saveDir`/`ctx.saveFile`). No HTTP transport
+- **MCP server**: `mog mcp` (in `internal/cmd/mcp*.go`) runs a stdio Model Context Protocol server exposing a **curated** allowlist of read-first tools (`curatedTools` in `mcp_server.go`) — NOT the whole command tree. Tool calls reparse a rebuilt argv and run in-process with stdout captured under a mutex (`mcp_capture.go`). Read-only by default; `--allow-write <tool>` exposes a named curated safe-write tool (per-tool opt-in). Local file saves (attachments, `.eml`) are confined to `--download-dir` and refused without it (`save_scope.go`; commands write via `ctx.saveDir`/`ctx.saveFile`). No HTTP transport
 - **Capability guards**: `--no-write`/`--no-send` are enforced once at the `graphapi.Client` layer (`ensureWritable`/`ensureMaySend`), so the guarantee holds across CLI, MCP, and scripts. `--enable-commands[-exact]`/`--disable-commands` gate dispatch via `commandAllowed()` (`commands.go`), checked in `Execute()` and reused to filter the MCP registry. `--wrap-untrusted` wraps `untrusted:"true"`-tagged struct fields in JSON/plain output (`internal/outfmt/untrusted.go`)
 - **Timezone**: Display-layer conversion via `outfmt.ConvertTime()`. Resolved once per command via `RunContext.Timezone()` (flag > env > config > Local). JSON output emits UTC timestamps as RFC3339 with a `Z` suffix (normalized via `normalizeGraphUTC` — Graph's `DateTimeTimeZone.dateTime` strings lack a zone); envelope includes `timezone` field. IANA db embedded via `import _ "time/tzdata"`
 
@@ -35,7 +35,7 @@ go mod tidy         # After changing dependencies
 - Graph SDK uses pointer types everywhere — always nil-check: `if x.GetFoo() != nil { *x.GetFoo() }`
 - Each command is in its own file: `mail_list.go`, `mail_get.go`, etc.
 - Desire paths in `desire_paths.go` delegate to real commands (e.g. `SendCmd` creates `MailSendCmd`)
-- Config lives under `os.UserConfigDir()` (`~/.config/olk/` on Linux, `~/Library/Application Support/olk/` on macOS), tokens in OS keyring keyed by `olk:token:<email>`
+- Config lives under `os.UserConfigDir()` (`~/.config/mog/` on Linux, `~/Library/Application Support/mog/` on macOS), tokens in OS keyring keyed by `mog:token:<email>`
 
 ## Common Tasks
 
@@ -65,7 +65,7 @@ go mod tidy         # After changing dependencies
 3. If needed, add the API method to `internal/graphapi/drive.go`
 
 ### Adding a new flag to all commands
-Add it to `RootFlags` in `internal/cmd/root.go` with `env:"OLK_*"` tag.
+Add it to `RootFlags` in `internal/cmd/root.go` with `env:"MOG_*"` tag.
 
 ### Exposing a command as an MCP tool
 Add an entry to `curatedTools` in `internal/cmd/mcp_server.go` (`{name, path, write}`). Only do this for safe read or non-destructive/non-send write commands — destructive and send commands must never be added. A test (`TestCuratedToolsResolve`) fails if the path doesn't resolve; another (`TestCuratedRegistry_NoDestructiveOrSend`) fails if a forbidden verb sneaks in.
@@ -85,26 +85,7 @@ When adding provider metadata, update the relevant `$select` lists for list/get/
 
 ## Release & distribution
 
-Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which publishes to **Homebrew** — goreleaser builds the binaries and updates the `rlrghb/tap` cask (`homebrew_casks` in `.goreleaser.yaml`); a `hooks.post.install` strips the macOS quarantine xattr so the unsigned binary launches. There is no npm package or MCP Registry listing.
-
-### ClawHub (OpenClaw skill) — manual publish
-
-olk is also listed on **ClawHub** (for the OpenClaw assistant) as a **skill** built from `SKILL.md`. This is a **separate, manual** step — it is **not** part of the tag-triggered `release.yml` pipeline. Update it after a release so the skill tracks the binary.
-
-- **CLI / auth:** `clawhub` (installed via Homebrew). Publisher is `rlrghb`; check `clawhub whoami` (run `clawhub login` if the token is missing — interactive browser login).
-- **Always publish from a folder containing only `SKILL.md`** (never the repo root):
-  ```bash
-  mkdir -p /tmp/olk-skill && cp SKILL.md /tmp/olk-skill/
-  clawhub skill publish /tmp/olk-skill --slug olk --name Outlook --version <X.Y.Z> \
-    --tags calendar,contacts,drive,latest,mail,microsoft,onedrive,outlook,tasks \
-    --changelog '<summary of changes>'
-  ```
-- **slug** is `olk`; **display name** is `Outlook` — pass `--name Outlook` explicitly. (`SKILL.md`'s `name: olk` is only the slug; omitting `--name` would *rename* the live entry from "Outlook" to "olk".)
-- The skill **version is independent** of the binary/git tag — align it to the released binary version (e.g. `1.9.6`).
-- **Re-publish all tags** (the 9 above) so every topic tag moves to the new version; the default `--tags latest` leaves the others stale on the old version.
-- The clawhub **summary** is the `SKILL.md` frontmatter `description:` — keep it in sync and commit description edits to the repo.
-- **Category** (e.g. "DATA & APIS") is set in the clawhub **web UI** only — there is no `--category` flag/field, and `clawhub inspect` doesn't show it.
-- There is **no `--dry-run`** for `skill publish` (that's `package publish` only) — the run is the real publish and `latest` moves immediately. **Verify the live entry first with `clawhub inspect olk`, confirm the exact command before running, then re-inspect to confirm.**
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release. There is no Homebrew tap, npm package, MCP Registry listing, or skill marketplace listing.
 
 ## Dependencies
 

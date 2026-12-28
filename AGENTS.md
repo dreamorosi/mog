@@ -2,31 +2,31 @@
 
 ## Project Structure
 
-- `cmd/olk/`: CLI entrypoint — minimal, delegates to `internal/cmd.Execute()`.
+- `cmd/mog/`: CLI entrypoint — minimal, delegates to `internal/cmd.Execute()`.
 - `internal/cmd/`: Command implementations using kong structs. Each command group has its own file(s): `mail_*.go`, `calendar*.go`, `todo.go`, `todo_checklist.go`, `todo_attachments.go`, `todo_links.go`, `whoami.go`, etc.
 - `internal/msauth/`: Microsoft OAuth2 implementation — device code flow, authorization-code + PKCE browser flow (loopback listener), token refresh, credential bridge.
 - `internal/graphapi/`: Microsoft Graph API wrapper — mail, calendar, contacts, todo (tasks, checklist items, attachments, linked resources), availability, mailbox settings, mail rules, people. Includes the `targetUser` helper that routes reads to `/me` or `/users/{id}` for delegated mailbox access, and error-shaping helpers (`graphErrorMessage`, `enterpriseError`, `scopeUpgradeError`) in `validate.go`.
-- `internal/config/`: Configuration paths via `os.UserConfigDir` (`~/.config/olk/` on Linux, `~/Library/Application Support/olk/` on macOS, `%AppData%\olk\` on Windows).
+- `internal/config/`: Configuration paths via `os.UserConfigDir` (`~/.config/mog/` on Linux, `~/Library/Application Support/mog/` on macOS, `%AppData%\mog\` on Windows).
 - `internal/secrets/`: OS keyring integration via `99designs/keyring`.
 - `internal/outfmt/`: Output formatting — JSON envelope, aligned tables, TSV, timezone conversion via `ConvertTime()`.
-- `SKILL.md`: [Agent Skills](https://agentskills.io) standard file — teaches AI assistants (Claude Code, OpenClaw, etc.) how to use `olk` commands.
+- `SKILL.md`: [Agent Skills](https://agentskills.io) standard file — teaches AI assistants (Claude Code, etc.) how to use `mog` commands.
 - `docs/`: user-facing guides — `enterprise-setup.md` walks tenant admins through creating an Entra app registration for `--browser`.
 - `contrib/`: helper scripts — `create-entra-app.sh` automates the Entra app registration, admin consent, and assignment via the `az` CLI.
 - `bin/`: build outputs (gitignored).
 
 ## Build, Test, and Development Commands
 
-- `make build`: build `bin/olk` with version ldflags and the `olk-dev` storage namespace (its own config directory and keychain entries; sign in once with `./bin/olk auth login`).
+- `make build`: build `bin/mog` with version ldflags and the `mog-dev` storage namespace (its own config directory and keychain entries; sign in once with `./bin/mog auth login`).
 - `make test`: run tests with race detector.
 - `make lint`: run `golangci-lint`.
-- `make sign`: sign `bin/olk` with `OLK_CODESIGN_IDENTITY` so the Keychain grant survives rebuilds (macOS; see `docs/development.md`).
-- `make install`: build with the release namespace, `olk`, into `$(go env GOPATH)/bin`.
+- `make sign`: sign `bin/mog` with `MOG_CODESIGN_IDENTITY` so the Keychain grant survives rebuilds (macOS; see `docs/development.md`).
+- `make install`: build with the release namespace, `mog`, into `$(go env GOPATH)/bin`.
 - `make clean`: remove `bin/`.
 - `make version`: print current version/commit/date.
 
 ## Coding Style & Naming Conventions
 
-- Formatting: `gofmt` + `goimports` with local prefix `github.com/rlrghb/olkcli` (configured in `.golangci.yml`).
+- Formatting: `gofmt` + `goimports` with local prefix `github.com/dreamorosi/mog` (configured in `.golangci.yml`).
 - Output: keep stdout parseable (`--json` / `--plain`); send human hints/progress to stderr.
 - Graph API pointer types: always nil-check before dereferencing (`if x.GetFoo() != nil`).
 - Kong commands: one struct per command, `Run(ctx *RunContext) error` method.
@@ -37,7 +37,7 @@
 - Unit tests: stdlib `testing` package. Test files go next to the code they test (`*_test.go`).
 - Existing coverage: `internal/outfmt` (formatting + untrusted-wrapping), `internal/config`, `internal/msauth/scopes`, `internal/graphapi` (validation, capability guards, provider metadata/body contracts, pagination, and security invariants), and `internal/cmd` (paging filters + mailbox-target validation, MCP server/registry, schema generation, argv building, output capture). Coverage is partial — many command and Graph-wrapper paths remain untested.
 - Integration tests require a valid OAuth token + live Graph access — run manually, not in CI.
-- **macOS validation:** `./bin/olk` stores tokens under the `olk-dev` namespace, so it never reads or rewrites the Keychain items of an installed `olk`. Each `make build` still produces a fresh (ad-hoc) binary identity, so the first token-reading run after a rebuild can raise a macOS Keychain prompt for the `olk-dev` items — a human must click **"Always Allow"**. An automated/agent run can't dismiss the dialog, so a hang on the first post-build command is expected (not a code bug); surface it for manual approval. `make build sign` with the same certificate each time keeps that grant across rebuilds.
+- **macOS validation:** `./bin/mog` stores tokens under the `mog-dev` namespace, so it never reads or rewrites the Keychain items of an installed `mog`. Each `make build` still produces a fresh (ad-hoc) binary identity, so the first token-reading run after a rebuild can raise a macOS Keychain prompt for the `mog-dev` items — a human must click **"Always Allow"**. An automated/agent run can't dismiss the dialog, so a hang on the first post-build command is expected (not a code bug); surface it for manual approval. `make build sign` with the same certificate each time keeps that grant across rebuilds.
 - New tests should run cleanly under `go test -race -count=1 ./...` and pass `golangci-lint run`.
 
 ## CI
@@ -49,20 +49,19 @@
 
 ## Release & Distribution
 
-- A `vX.Y.Z` tag triggers `release.yml`, publishing to **Homebrew** (goreleaser → `rlrghb/tap` cask, with a quarantine-strip postflight). There is no npm package or MCP Registry listing.
-- **ClawHub (OpenClaw skill) — manual, separate from the tag pipeline.** olk is listed on ClawHub as a **skill** from `SKILL.md`. Publish with the `clawhub` CLI (publisher `rlrghb`; `clawhub whoami` / `clawhub login`) from a folder containing **only `SKILL.md`** — `mkdir -p /tmp/olk-skill && cp SKILL.md /tmp/olk-skill/`, then `clawhub skill publish /tmp/olk-skill --slug olk --name Outlook --version <X.Y.Z> --tags calendar,contacts,drive,latest,mail,microsoft,onedrive,outlook,tasks --changelog '…'`. The skill version is **independent of the binary** — align it to the release. Display name is `Outlook` (pass `--name`; `SKILL.md`'s `name: olk` is only the slug). The summary comes from `SKILL.md` `description:`; **category** ("DATA & APIS") is web-UI only. **No `--dry-run`** — verify the live entry with `clawhub inspect olk` and confirm before publishing.
+- A `vX.Y.Z` tag triggers `release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release. There is no Homebrew tap, npm package, MCP Registry listing, or skill marketplace listing.
 
 ## Key Design Decisions
 
 - **Raw OAuth2**: Uses `net/http` directly against Microsoft's OAuth2 endpoints (no MSAL dependency). Refresh tokens stored in OS keyring.
 - **Graph SDK**: Uses official `msgraph-sdk-go` for type safety despite verbose pointer types — wrapped in `graphapi/` layer.
-- **Embedded Client ID**: `51e726d0-22a4-45f7-a71c-b472ff84c027`. Overridable via `--client-id` / `OLK_CLIENT_ID`.
+- **Embedded Client ID**: `51e726d0-22a4-45f7-a71c-b472ff84c027`. Overridable via `--client-id` / `MOG_CLIENT_ID`.
 - **Tenant `common`**: Default tenant accepts both personal and enterprise accounts.
 - **Lazy client init**: `RunContext.GraphClient()` initializes on first call — auth commands don't need a Graph client.
-- **Delegated mailbox routing**: read paths in `internal/graphapi/{mail,calendar,contacts}.go` take a `target string` first parameter and route through `c.targetUser(target)`. Empty target preserves `/me` behavior; a non-empty value hits `/users/{target}/…`. The CLI exposes this as the global `--mailbox` flag (env `OLK_MAILBOX`), validated once via `resolveMailboxTarget` in `internal/cmd/paging.go`. New read and write methods should follow the same shape. Every mailbox-scoped command takes a target: mail, folders, drafts, calendar, contacts, To Do, inbox rules, categories and automatic replies. A method that reads or writes mailbox data through `c.inner.Me()` is a defect, because with `--mailbox` set it acts on the signed-in user's own mailbox and reports success. Three commands are deliberately unaware, since each answers from the signed-in user's own vantage point: `people search`, `calendar availability` and `calendar find-times`. Failures against another mailbox are wrapped by `sharedMailboxItemError`, usually through `mailboxError`, with the grant hint for that family; a hint names a scope only where Microsoft documents one. `mailboxAwareTools` in `internal/cmd/mcp_server.go` records which tools honour the flag and is checked against the command sources by a test; under MCP, a launch `--mailbox` withholds the tools that cannot honour it.
+- **Delegated mailbox routing**: read paths in `internal/graphapi/{mail,calendar,contacts}.go` take a `target string` first parameter and route through `c.targetUser(target)`. Empty target preserves `/me` behavior; a non-empty value hits `/users/{target}/…`. The CLI exposes this as the global `--mailbox` flag (env `MOG_MAILBOX`), validated once via `resolveMailboxTarget` in `internal/cmd/paging.go`. New read and write methods should follow the same shape. Every mailbox-scoped command takes a target: mail, folders, drafts, calendar, contacts, To Do, inbox rules, categories and automatic replies. A method that reads or writes mailbox data through `c.inner.Me()` is a defect, because with `--mailbox` set it acts on the signed-in user's own mailbox and reports success. Three commands are deliberately unaware, since each answers from the signed-in user's own vantage point: `people search`, `calendar availability` and `calendar find-times`. Failures against another mailbox are wrapped by `sharedMailboxItemError`, usually through `mailboxError`, with the grant hint for that family; a hint names a scope only where Microsoft documents one. `mailboxAwareTools` in `internal/cmd/mcp_server.go` records which tools honour the flag and is checked against the command sources by a test; under MCP, a launch `--mailbox` withholds the tools that cannot honour it.
 - **Provider-parity output**: calendar JSON supports opt-in provider body formats (`--body-format text|html`) and additive identity, lifecycle, attendee-response, recurrence, and transaction metadata. Mail and contact list/get/delta outputs include provider synchronization IDs and timestamps when Graph returns them. These fields are additive; concise human-readable output remains stable.
 - **Calendar mutation controls**: `calendar create --transaction-id ID --no-reminder` exposes Graph-native idempotency and reminder control. `calendar update --location none --all-day|--timed --no-reminder` distinguishes clearing from omission and validates all-day times in UTC before sending.
-- **MCP server**: `olk mcp` (`internal/cmd/mcp*.go`) exposes a curated, read-first allowlist of tools over stdio — not the whole CLI. Tool calls reparse argv and run in-process with stdout captured. Read-only by default; `--allow-write <tool>` exposes a named curated safe-write tool (per-tool opt-in). No HTTP transport (deliberate scope choice). To expose a command, add it to `curatedTools` (read or non-destructive write only).
+- **MCP server**: `mog mcp` (`internal/cmd/mcp*.go`) exposes a curated, read-first allowlist of tools over stdio — not the whole CLI. Tool calls reparse argv and run in-process with stdout captured. Read-only by default; `--allow-write <tool>` exposes a named curated safe-write tool (per-tool opt-in). No HTTP transport (deliberate scope choice). To expose a command, add it to `curatedTools` (read or non-destructive write only).
 - **Capability guards**: `--no-write`/`--no-send` enforced once at the `graphapi.Client` layer so the guarantee covers CLI, MCP, and scripts; command allow/deny lists (`--enable-commands[-exact]`, `--disable-commands`) gate dispatch via `commandAllowed()`. `--wrap-untrusted` (forced on under MCP) wraps `untrusted:"true"`-tagged fields for prompt-injection defense.
 
 ## Commit & Pull Request Guidelines
@@ -81,8 +80,8 @@
 ## Security & Configuration
 
 - Never commit OAuth tokens or client secrets.
-- Prefer OS keychain backends; the file fallback is for headless environments only. Set `OLK_KEYRING_PASSWORD` for non-interactive file-backend access.
-- Config dir (`os.UserConfigDir()` + `/olk` — `~/.config/olk/` on Linux, `~/Library/Application Support/olk/` on macOS) uses 0700 permissions; token files use 0600.
+- Prefer OS keychain backends; the file fallback is for headless environments only. Set `MOG_KEYRING_PASSWORD` for non-interactive file-backend access.
+- Config dir (`os.UserConfigDir()` + `/mog` — `~/.config/mog/` on Linux, `~/Library/Application Support/mog/` on macOS) uses 0700 permissions; token files use 0600.
 - Device code flow uses PKCE (RFC 7636) — `code_challenge` sent with device code request, `code_verifier` sent during token polling.
 - Browser flow (`--browser`) uses authorization-code + PKCE with a `state` CSRF token; the redirect URI is `http://localhost:{port}` (port-ignored matching is documented for localhost only), the listener binds both loopback families (`127.0.0.1` required, `::1` best-effort) on a dynamic port, validates `state` before accepting any result, and serves generic HTML pages that never echo server-provided strings.
 - Token refresh is serialized per-email via `sync.Map` of mutexes in `internal/msauth/auth.go` to prevent race conditions.

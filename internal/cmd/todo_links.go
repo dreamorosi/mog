@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // TodoLinksCmd manages linked resources on tasks.
@@ -17,7 +17,7 @@ type TodoLinksCmd struct {
 // TodoLinksListCmd lists linked resources for a task.
 type TodoLinksListCmd struct {
 	TaskID string `arg:"" help:"Task ID"`
-	List   string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List   string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoLinksListCmd) Run(ctx *RunContext) error {
@@ -64,9 +64,9 @@ type TodoLinksCreateCmd struct {
 	TaskID     string `arg:"" help:"Task ID"`
 	Name       string `help:"Display name" required:"" short:"n"`
 	URL        string `help:"Web URL"`
-	AppName    string `help:"Application name" default:"olk"`
+	AppName    string `help:"Application name" default:"mog"`
 	ExternalID string `help:"External ID"`
-	List       string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List       string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoLinksCreateCmd) Run(ctx *RunContext) error {
@@ -106,7 +106,7 @@ func (c *TodoLinksCreateCmd) Run(ctx *RunContext) error {
 type TodoLinksDeleteCmd struct {
 	TaskID     string `arg:"" help:"Task ID"`
 	ResourceID string `arg:"" help:"Linked resource ID"`
-	List       string `help:"Task list ID" env:"OLK_TODO_LIST"`
+	List       string `help:"Task list ID" env:"MOG_TODO_LIST"`
 }
 
 func (c *TodoLinksDeleteCmd) Run(ctx *RunContext) error { //nolint:dupl // same steps as the checklist delete; each command needs its own Run

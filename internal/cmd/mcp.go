@@ -10,10 +10,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
-// MCPCmd runs a stdio MCP server exposing a curated, read-first set of olk
+// MCPCmd runs a stdio MCP server exposing a curated, read-first set of mog
 // commands as typed tools — there is no arbitrary command bridge. The server is
 // read-only by default; write tools are exposed only when named explicitly via
 // --allow-write (defense in depth: opting into MCP and naming each write tool
@@ -22,13 +22,13 @@ import (
 // Tool calls are executed in-process and serialized (one at a time), because
 // capturing command output requires temporarily redirecting the process stdout.
 type MCPCmd struct {
-	AllowWrite       []string `help:"Expose these curated safe-write tools by name (e.g. mail_flag, todo_update). Repeatable; default exposes none." name:"allow-write" env:"OLK_MCP_ALLOW_WRITE"`
-	AllowSend        []string `help:"Expose these curated SEND tools by name (mail_send, mail_reply, mail_forward, calendar_respond, …). Off by default; each transmits to other people and is vetoed by --no-send." name:"allow-send" env:"OLK_MCP_ALLOW_SEND"`
-	AllowDestructive []string `help:"Expose these curated DESTRUCTIVE tools by name (mail_delete, calendar_delete, …). Off by default; each hard-deletes and is vetoed by --no-write." name:"allow-destructive" env:"OLK_MCP_ALLOW_DESTRUCTIVE"`
-	AllowTool        []string `help:"Restrict exposed tools to these selectors: exact name (mail_list), prefix glob (mail_*, mail.*), or category (read, write, all). Repeatable/csv; default exposes all curated tools." name:"allow-tool" env:"OLK_MCP_ALLOW_TOOL"`
-	MaxOutputBytes   int      `help:"Cap a single tool call's output text in bytes (truncated past this; 0 uses the built-in default)." name:"max-output-bytes" env:"OLK_MCP_MAX_OUTPUT_BYTES"`
-	DownloadDir      string   `help:"Directory under which tools may save files (attachments, .eml exports); relative paths are taken under it. Default: saving is off." name:"download-dir" env:"OLK_MCP_DOWNLOAD_DIR" type:"path"`
-	AllowMailbox     []string `help:"Permit agents to direct calls at these delegated mailboxes by name. Repeatable/csv; default permits none, in which case tools act only on the mailbox given by --mailbox at launch." name:"allow-mailbox" env:"OLK_MCP_ALLOW_MAILBOX"`
+	AllowWrite       []string `help:"Expose these curated safe-write tools by name (e.g. mail_flag, todo_update). Repeatable; default exposes none." name:"allow-write" env:"MOG_MCP_ALLOW_WRITE"`
+	AllowSend        []string `help:"Expose these curated SEND tools by name (mail_send, mail_reply, mail_forward, calendar_respond, …). Off by default; each transmits to other people and is vetoed by --no-send." name:"allow-send" env:"MOG_MCP_ALLOW_SEND"`
+	AllowDestructive []string `help:"Expose these curated DESTRUCTIVE tools by name (mail_delete, calendar_delete, …). Off by default; each hard-deletes and is vetoed by --no-write." name:"allow-destructive" env:"MOG_MCP_ALLOW_DESTRUCTIVE"`
+	AllowTool        []string `help:"Restrict exposed tools to these selectors: exact name (mail_list), prefix glob (mail_*, mail.*), or category (read, write, all). Repeatable/csv; default exposes all curated tools." name:"allow-tool" env:"MOG_MCP_ALLOW_TOOL"`
+	MaxOutputBytes   int      `help:"Cap a single tool call's output text in bytes (truncated past this; 0 uses the built-in default)." name:"max-output-bytes" env:"MOG_MCP_MAX_OUTPUT_BYTES"`
+	DownloadDir      string   `help:"Directory under which tools may save files (attachments, .eml exports); relative paths are taken under it. Default: saving is off." name:"download-dir" env:"MOG_MCP_DOWNLOAD_DIR" type:"path"`
+	AllowMailbox     []string `help:"Permit agents to direct calls at these delegated mailboxes by name. Repeatable/csv; default permits none, in which case tools act only on the mailbox given by --mailbox at launch." name:"allow-mailbox" env:"MOG_MCP_ALLOW_MAILBOX"`
 }
 
 // resolveAllowMailbox validates the operator's permitted mailboxes. A malformed
@@ -77,7 +77,7 @@ func resolveAllowList(names []string, eligible map[string]bool, flagName string)
 
 // launchEnv captures the operator's command line for the life of the server.
 //
-// Kong re-reads OLK_* variables on every parse but nothing else survives, so a
+// Kong re-reads MOG_* variables on every parse but nothing else survives, so a
 // flag missing from here is a flag the operator set and every tool call then
 // ignored. That is how --dry-run came to be dropped by a server started with it.
 // The one test that can catch such an omission has to start from RootFlags, so

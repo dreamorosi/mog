@@ -9,7 +9,7 @@
 # name real people and belong in nobody's commit history but your own.
 
 # Required. The signed-in account that holds the delegation. It must already be
-# authenticated: `olk auth login --enterprise --scope Mail.Send.Shared`.
+# authenticated: `mog auth login --enterprise --scope Mail.Send.Shared`.
 export SEND_ACCOUNT="delegate@example.com"
 
 # Required. The shared mailbox to act as. The signed-in account needs all three
@@ -25,7 +25,7 @@ export RECIPIENT="recipient@example.com"
 
 # Optional. A second shared mailbox whose delegation was granted separately.
 # Worth setting if the two mailboxes differ in how they were delegated, because
-# olk prints the same From line for Send As and Send on Behalf Of and only the
+# mog prints the same From line for Send As and Send on Behalf Of and only the
 # received headers tell them apart. Stages skip it when unset.
 # export CONTROL_MAILBOX="second-mailbox@example.com"
 
@@ -36,9 +36,9 @@ export RECIPIENT="recipient@example.com"
 # skips itself when unset.
 # export NO_ACCESS_MAILBOX="no-access-mailbox@example.com"
 
-# Optional. Defaults to bin/olk in the checkout. Point it elsewhere only if you
+# Optional. Defaults to bin/mog in the checkout. Point it elsewhere only if you
 # know the binary was built from the commit you are testing.
-# export OLK="/path/to/olk"
+# export MOG="/path/to/mog"
 
 # Optional. Defaults to the checkout's HEAD. Set it when testing a binary built
 # from a different commit; the preflight refuses to run against a mismatch.

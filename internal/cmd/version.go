@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/config"
+	"github.com/dreamorosi/mog/internal/config"
 )
 
 type VersionCmd struct{}
@@ -62,7 +62,7 @@ func (c *VersionCmd) Run(ctx *RunContext) error {
 		fmt.Println(string(data))
 		return nil
 	}
-	fmt.Printf("olk %s (commit: %s, built: %s)\n", Version, Commit, Date)
+	fmt.Printf("mog %s (commit: %s, built: %s)\n", Version, Commit, Date)
 	if config.Namespace != config.DefaultNamespace {
 		fmt.Printf("namespace: %s\n", config.Namespace)
 	}

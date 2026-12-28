@@ -110,7 +110,7 @@ func TestMCPCancelledCallDoesNotRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.IsError || strings.Contains(resultText(res), "olk ") {
+	if !res.IsError || strings.Contains(resultText(res), "mog ") {
 		t.Errorf("result = %q (error %v), want it not run", resultText(res), res.IsError)
 	}
 }

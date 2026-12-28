@@ -10,12 +10,12 @@ import (
 	"testing"
 )
 
-// useTempConfigDir points OLK_CONFIG_DIR at a t.TempDir and restores the prior
+// useTempConfigDir points MOG_CONFIG_DIR at a t.TempDir and restores the prior
 // env when the test ends.
 func useTempConfigDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("OLK_CONFIG_DIR", dir)
+	t.Setenv("MOG_CONFIG_DIR", dir)
 	return dir
 }
 
@@ -337,9 +337,9 @@ func TestSave_AtomicWritesProduceValidJSON(t *testing.T) {
 }
 
 func TestPaths_HonorsEnvOverride(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", "/tmp/olk-test-xyzzy")
-	if ConfigDir() != "/tmp/olk-test-xyzzy" {
-		t.Errorf("ConfigDir should honor OLK_CONFIG_DIR; got %q", ConfigDir())
+	t.Setenv("MOG_CONFIG_DIR", "/tmp/mog-test-xyzzy")
+	if ConfigDir() != "/tmp/mog-test-xyzzy" {
+		t.Errorf("ConfigDir should honor MOG_CONFIG_DIR; got %q", ConfigDir())
 	}
 	if ConfigFilePath() != filepath.Join(ConfigDir(), "config.json") {
 		t.Errorf("ConfigFilePath: got %q", ConfigFilePath())
@@ -350,7 +350,7 @@ func TestPaths_HonorsEnvOverride(t *testing.T) {
 }
 
 func TestConfigDir_UsesTheBuildNamespace(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", "")
+	t.Setenv("MOG_CONFIG_DIR", "")
 	orig := Namespace
 	t.Cleanup(func() { Namespace = orig })
 
@@ -359,10 +359,10 @@ func TestConfigDir_UsesTheBuildNamespace(t *testing.T) {
 		t.Fatalf("release ConfigDir = %q, want a directory named %q", release, DefaultNamespace)
 	}
 
-	Namespace = "olk-dev"
+	Namespace = "mog-dev"
 	dev := ConfigDir()
-	if filepath.Base(dev) != "olk-dev" || filepath.Dir(dev) != filepath.Dir(release) {
-		t.Fatalf("development ConfigDir = %q, want olk-dev beside %q", dev, release)
+	if filepath.Base(dev) != "mog-dev" || filepath.Dir(dev) != filepath.Dir(release) {
+		t.Fatalf("development ConfigDir = %q, want mog-dev beside %q", dev, release)
 	}
 }
 
@@ -453,7 +453,7 @@ func TestConcurrentUpdate_PreservesAllWrites(t *testing.T) {
 }
 
 func TestConfigDir_EmptyHome_ReturnsAbsolutePath(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", "")
+	t.Setenv("MOG_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "")
 	t.Setenv("APPDATA", "")
@@ -666,7 +666,7 @@ func TestFallbackConfigDir_CreatesPrivateParent(t *testing.T) {
 	}
 	tmpBase := t.TempDir()
 	t.Setenv("TMPDIR", tmpBase)
-	t.Setenv("OLK_CONFIG_DIR", "")
+	t.Setenv("MOG_CONFIG_DIR", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("HOME", "")
 
@@ -702,7 +702,7 @@ func TestFallbackConfigDir_RejectsAttackerControlledParent(t *testing.T) {
 		t.Helper()
 		tmpBase = t.TempDir()
 		t.Setenv("TMPDIR", tmpBase)
-		t.Setenv("OLK_CONFIG_DIR", "")
+		t.Setenv("MOG_CONFIG_DIR", "")
 		t.Setenv("XDG_CONFIG_HOME", "")
 		t.Setenv("HOME", "")
 		parent = filepath.Join(tmpBase, fmt.Sprintf("%s-%d", DefaultNamespace, os.Getuid()))
