@@ -584,7 +584,8 @@ mog drive info --json --results-only | jq '{used: .quotaUsed, total: .quotaTotal
 - Set `MOG_MAILBOX=boss@example.com` to read a delegated mailbox by default for mail / calendar / contacts (requires the matching `.Shared` scope at login).
 - Set `MOG_TODO_LIST=<list-id>` to avoid repeating `--list` for todo commands.
 - Set `MOG_DRIVE_ID=<drive-id>` to avoid repeating `--drive-id` for drive commands.
-- Set `MOG_KEYRING_PASSWORD=<password>` for headless/non-interactive environments (file-backend keyring).
+- Set `MOG_KEYRING_PASSWORD=<password>` for headless/non-interactive environments (file-backend keyring; must not be empty).
+- Set `MOG_KEYRING_BACKEND=file` (or `keychain`, `secret-service`, `kwallet`, `wincred`, `pass`) to require one credential store; the default `auto` warns on stderr when it falls back to the file store.
 - For scripting, prefer `--json --results-only` plus `jq`.
 - Results go to stdout; prompts, diagnostics, and argument parse errors go to stderr. In `--json` mode, command execution failures (after argument parsing) emit `{"error":{"code":...,"status":...,"message":...}}` on stdout and exit non-zero, wrapping `message` with `untrustedNotice` when `--wrap-untrusted` is set; non-JSON mode writes `Error: ...` to stderr. Set `MOG_NO_INPUT=1` so a command fails instead of blocking on a prompt.
 - IDs are opaque Microsoft Graph strings. Always get them from `list` or `search` first — never guess.

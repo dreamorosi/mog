@@ -32,7 +32,8 @@ type Store interface {
 // cross-platform credential storage (macOS Keychain, Linux Secret Service,
 // Windows WinCred).
 type KeyringStore struct {
-	ring keyring.Keyring
+	ring    keyring.Keyring
+	backend keyring.BackendType
 }
 
 var (
@@ -111,6 +112,10 @@ func NewKeyringStoreContext(ctx context.Context) (*KeyringStore, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	sel, err := selectBackends(os.Getenv(keyringBackendEnv), runtime.GOOS, os.Getenv, keyring.AvailableBackends())
+	if err != nil {
+		return nil, err
+	}
 	// Validate the fallback directory before creating the keyring directory.
 	if err := config.EnsureConfigDir(); err != nil {
 		return nil, fmt.Errorf("ensuring config directory: %w", err)
@@ -129,7 +134,8 @@ func NewKeyringStoreContext(ctx context.Context) (*KeyringStore, error) {
 	}
 
 	// Use MOG_KEYRING_PASSWORD for non-interactive/headless environments;
-	// otherwise prompt on stderr to avoid corrupting piped output.
+	// otherwise prompt on stderr to avoid corrupting piped output. The file
+	// keyring rejects an empty passphrase from either source.
 	var passwordFunc keyring.PromptFunc
 	if pw := os.Getenv("MOG_KEYRING_PASSWORD"); pw != "" {
 		passwordFunc = keyring.FixedStringPrompt(pw)
@@ -141,11 +147,21 @@ func NewKeyringStoreContext(ctx context.Context) (*KeyringStore, error) {
 
 	cfg := keyringConfig(keyringDir, passwordFunc)
 
-	ring, err := openKeyring(&cfg)
+	ring, backend, err := openSelected(&cfg, sel, runtime.GOOS, keyring.Open, warnFileFallback)
 	if err != nil {
 		return nil, fmt.Errorf("opening keyring: %w", err)
 	}
-	return &KeyringStore{ring: ring}, nil
+	return &KeyringStore{ring: ring, backend: backend}, nil
+}
+
+// warnFileFallback writes the auto-mode file fallback warning to stderr once
+// per process.
+var warnFileFallback = newOnceWarner(os.Stderr)
+
+// Backend names the credential store in use, such as "keychain",
+// "secret-service" or "file".
+func (s *KeyringStore) Backend() string {
+	return string(s.backend)
 }
 
 // keyringConfig names every backend's storage after config.Namespace, so a
@@ -165,8 +181,9 @@ func keyringConfig(fileDir string, passwordFunc keyring.PromptFunc) keyring.Conf
 		// Windows
 		WinCredPrefix: config.Namespace,
 
-		// Fall back to an encrypted file store when no native backend is
-		// available (e.g. headless Linux without Secret Service).
+		// The encrypted file store, used when MOG_KEYRING_BACKEND=file or
+		// when auto mode finds no usable native backend (e.g. headless Linux
+		// without Secret Service).
 		FileDir:          fileDir,
 		FilePasswordFunc: passwordFunc,
 	}
@@ -177,12 +194,6 @@ func keyringConfig(fileDir string, passwordFunc keyring.PromptFunc) keyring.Conf
 	// they are.
 	if config.Namespace != config.DefaultNamespace {
 		cfg.PassPrefix = config.Namespace
-	}
-
-	// On macOS, prefer Keychain (native UI with "Always Allow") but fall
-	// back to file backend when cgo is unavailable (e.g. Homebrew binary).
-	if runtime.GOOS == "darwin" {
-		cfg.AllowedBackends = []keyring.BackendType{keyring.KeychainBackend, keyring.FileBackend}
 	}
 	return cfg
 }

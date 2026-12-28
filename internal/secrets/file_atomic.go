@@ -20,7 +20,10 @@ const (
 
 var (
 	errStagingLocked = errors.New("staging directory is locked by another process")
-	staleStagingAge  = 5 * time.Minute
+	// errEmptyPassphrase refuses a file keyring passphrase that would leave
+	// tokens effectively unencrypted.
+	errEmptyPassphrase = errors.New("the file keyring needs a non-empty passphrase")
+	staleStagingAge    = 5 * time.Minute
 )
 
 // openKeyring opens a keyring for cfg, wrapping the file backend so that Set
@@ -30,39 +33,54 @@ var (
 // truncates the target file before writing. A crash or kill during a token
 // refresh leaves an empty or partial file and forces re-authentication.
 func openKeyring(cfg *keyring.Config) (keyring.Keyring, error) {
+	ring, _, _, err := openBackends(cfg, keyring.Open)
+	return ring, err
+}
+
+// openBackends tries each native backend in cfg.AllowedBackends in order,
+// then the file backend if cfg allows it. It returns the backend it opened
+// and, for each native backend it tried first, why that one failed.
+func openBackends(cfg *keyring.Config, open openFunc) (keyring.Keyring, keyring.BackendType, []string, error) {
 	backends := cfg.AllowedBackends
 	if len(backends) == 0 {
 		backends = keyring.AvailableBackends()
 	}
 
 	allowFile := false
-	nonFile := make([]keyring.BackendType, 0, len(backends))
+	var failures []string
+	var errs []error
 	for _, b := range backends {
 		if b == keyring.FileBackend {
 			allowFile = true
 			continue
 		}
-		nonFile = append(nonFile, b)
-	}
-
-	var openErr error
-	if len(nonFile) > 0 {
 		sub := *cfg
-		sub.AllowedBackends = nonFile
-		ring, err := keyring.Open(sub)
-		if err == nil {
-			return ring, nil
+		sub.AllowedBackends = []keyring.BackendType{b}
+		var ring keyring.Keyring
+		var err error
+		if usesDBus(b) {
+			ring, err = openWithTimeout(sub, open, dbusOpenTimeout)
+		} else {
+			ring, err = open(sub)
 		}
-		openErr = err
+		if err == nil {
+			return ring, b, nil, nil
+		}
+		failures = append(failures, fmt.Sprintf("%s: %s", b, openErrorText(err)))
+		errs = append(errs, fmt.Errorf("%s: %w", b, err))
 	}
 
 	if allowFile {
-		return newAtomicFileKeyring(cfg)
+		ring, err := newAtomicFileKeyring(cfg)
+		if err != nil {
+			return nil, "", failures, err
+		}
+		return ring, keyring.FileBackend, failures, nil
 	}
-	if openErr != nil {
-		return nil, openErr
+	if len(errs) > 0 {
+		return nil, "", failures, errors.Join(errs...)
 	}
-	return nil, keyring.ErrNoAvailImpl
+	return nil, "", nil, keyring.ErrNoAvailImpl
 }
 
 // atomicFileKeyring wraps 99designs/keyring's FileBackend so that Set stages the
@@ -110,6 +128,11 @@ func (k *atomicFileKeyring) cachedPasswordFunc(_ string) (string, error) {
 	pwd, err := k.passwordFunc(fmt.Sprintf("Enter passphrase to unlock %q", k.dir))
 	if err != nil {
 		return "", err
+	}
+	if pwd == "" {
+		return "", fmt.Errorf("%w; set MOG_KEYRING_PASSWORD or enter one at the prompt. "+
+			"A file keyring created with an empty passphrase must be removed (%s) before signing in again",
+			errEmptyPassphrase, k.dir)
 	}
 	k.password = pwd
 	k.passwordSet = true

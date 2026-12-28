@@ -80,7 +80,7 @@
 ## Security & Configuration
 
 - Never commit OAuth tokens or client secrets.
-- Prefer OS keychain backends; the file fallback is for headless environments only. Set `MOG_KEYRING_PASSWORD` for non-interactive file-backend access.
+- Prefer OS keychain backends; the file fallback is for headless environments only. `MOG_KEYRING_BACKEND` (`internal/secrets/backend.go`) selects the store: `auto` (default) falls back to the file backend with a stderr warning, any named backend fails instead of falling back. Set `MOG_KEYRING_PASSWORD` for non-interactive file-backend access; an empty passphrase is rejected.
 - Config dir (`os.UserConfigDir()` + `/mog` — `~/.config/mog/` on Linux, `~/Library/Application Support/mog/` on macOS) uses 0700 permissions; token files use 0600.
 - Device code flow uses PKCE (RFC 7636) — `code_challenge` sent with device code request, `code_verifier` sent during token polling.
 - Browser flow (`--browser`) uses authorization-code + PKCE with a `state` CSRF token; the redirect URI is `http://localhost:{port}` (port-ignored matching is documented for localhost only), the listener binds both loopback families (`127.0.0.1` required, `::1` best-effort) on a dynamic port, validates `state` before accepting any result, and serves generic HTML pages that never echo server-provided strings.
