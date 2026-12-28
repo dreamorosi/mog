@@ -78,7 +78,7 @@ func (c *CalendarAttachmentsAddCmd) Run(ctx *RunContext) error {
 	if err != nil {
 		return err
 	}
-	content, err := readLocalFile(c.File, graphapi.MaxCalendarAttachmentBytes-1)
+	content, err := ctx.readLocal(c.File, graphapi.MaxCalendarAttachmentBytes-1)
 	if err != nil {
 		return fmt.Errorf("reading file (event attachments must be under 3 MB): %w", err)
 	}

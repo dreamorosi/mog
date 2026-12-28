@@ -11,7 +11,7 @@ import (
 	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
-func prepareInlineAttachments(specs []string, body string) ([]graphapi.InlineAttachmentInput, error) {
+func prepareInlineAttachments(ctx *RunContext, specs []string, body string) ([]graphapi.InlineAttachmentInput, error) {
 	if len(specs) == 0 {
 		return nil, nil
 	}
@@ -32,20 +32,9 @@ func prepareInlineAttachments(specs []string, body string) ([]graphapi.InlineAtt
 		}
 		seen[key] = struct{}{}
 
-		info, err := os.Stat(path)
+		content, err := readInlineImage(ctx, path)
 		if err != nil {
-			return nil, fmt.Errorf("inline image %q: %w", path, err)
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("inline image %q is not a regular file", path)
-		}
-		if info.Size() >= graphapi.MaxInlineAttachmentBytes {
-			return nil, fmt.Errorf("inline image %q is %d bytes; Graph simple attachments must be under 3 MB", path, info.Size())
-		}
-
-		content, err := readInlineImage(path)
-		if err != nil {
-			return nil, fmt.Errorf("reading inline image %q: %w", path, err)
+			return nil, err
 		}
 		if len(content) >= graphapi.MaxInlineAttachmentBytes {
 			return nil, fmt.Errorf("inline image %q is %d bytes; Graph simple attachments must be under 3 MB", path, len(content))
@@ -68,11 +57,34 @@ func prepareInlineAttachments(specs []string, body string) ([]graphapi.InlineAtt
 	return attachments, nil
 }
 
-func readInlineImage(path string) ([]byte, error) {
+// readInlineImage reads an inline image: as given for the CLI, confined to
+// --upload-dir for an MCP call.
+func readInlineImage(ctx *RunContext, path string) ([]byte, error) {
+	if ctx.uploads != nil {
+		content, err := ctx.uploads.read(path, graphapi.MaxInlineAttachmentBytes-1)
+		if err != nil {
+			return nil, fmt.Errorf("inline image %q (Graph simple attachments must be under 3 MB): %w", path, err)
+		}
+		return content, nil
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("inline image %q: %w", path, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("inline image %q is not a regular file", path)
+	}
+	if info.Size() >= graphapi.MaxInlineAttachmentBytes {
+		return nil, fmt.Errorf("inline image %q is %d bytes; Graph simple attachments must be under 3 MB", path, info.Size())
+	}
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("reading inline image %q: %w", path, err)
 	}
 	defer file.Close()
-	return io.ReadAll(io.LimitReader(file, graphapi.MaxInlineAttachmentBytes))
+	content, err := io.ReadAll(io.LimitReader(file, graphapi.MaxInlineAttachmentBytes))
+	if err != nil {
+		return nil, fmt.Errorf("reading inline image %q: %w", path, err)
+	}
+	return content, nil
 }

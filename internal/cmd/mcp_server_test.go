@@ -305,7 +305,7 @@ func TestCuratedReadToolCount(t *testing.T) {
 func TestCuratedRegistry_SafeWritesOptIn(t *testing.T) {
 	t.Parallel()
 	safeWrites := []string{
-		"mail_flag", "mail_categorize", "mail_mark", "mail_move",
+		"mail_flag", "mail_categorize", "mail_mark",
 		"mail_folders_create", "mail_folders_rename",
 		"contacts_create", "contacts_update", "todo_update", "todo_complete",
 	}
@@ -324,6 +324,24 @@ func TestCuratedRegistry_SafeWritesOptIn(t *testing.T) {
 		if _, ok := buildBindings(t, name)[name]; !ok {
 			t.Errorf("%q should appear when named via --allow-write", name)
 		}
+	}
+}
+
+// A move can land mail in deleteditems, where it can be purged, so mail_move needs
+// --allow-destructive and --allow-write does not reach it.
+func TestMailMoveIsDestructive(t *testing.T) {
+	t.Parallel()
+	if writeToolNames()["mail_move"] {
+		t.Error("mail_move is eligible for --allow-write")
+	}
+	if !destructiveToolNames()["mail_move"] {
+		t.Error("mail_move is not eligible for --allow-destructive")
+	}
+	if _, ok := bindingsMap(t, &mcpConfig{allowWrite: setOf("mail_move")})["mail_move"]; ok {
+		t.Error("--allow-write exposed mail_move")
+	}
+	if _, ok := bindingsMap(t, &mcpConfig{allowDestructive: setOf("mail_move"), noWrite: true})["mail_move"]; ok {
+		t.Error("--no-write did not withhold mail_move")
 	}
 }
 

@@ -19,6 +19,10 @@ mog mcp --allow-destructive calendar_delete
 mog mcp --no-write --no-send
 ```
 
+`mail_move` is in the destructive tier, beside `mail_delete`: moving a message
+into `deleteditems` puts it where it can be purged. Expose it with
+`--allow-destructive mail_move`.
+
 MCP calls force `--no-input` and `--wrap-untrusted`, capture stdout/stderr, and
 cap tool output. Unknown arguments are rejected against the generated schema.
 
@@ -39,6 +43,32 @@ symlink, is refused. Without `--download-dir`, or with `--no-write`, saving is
 refused and `calendar_attachments_download` is not exposed. The agent reads
 untrusted mail, so a path it chooses could otherwise create files such as shell
 start-up scripts or launch agents.
+
+## Sending local files
+
+Tools cannot read local files unless the server names a directory for them:
+
+```bash
+mog mcp --upload-dir ~/Documents/mog-outbox --allow-send mail_send
+```
+
+The `mail_send` `attach` paths, the `inline` images (`CID=PATH`) of
+`mail_reply` and `mail_drafts_create`, and the `file` of
+`calendar_attachments_add` are then read from under that directory. A relative
+path is taken under it. An absolute path outside it, a `../` traversal, or a
+symlink leading out of it is refused before anything is read. Files are opened
+through a handle on the directory held for the server's lifetime, so a symlink
+swapped in later cannot lead outside either.
+
+Without `--upload-dir` (env `MOG_MCP_UPLOAD_DIR`), any call that names a local
+file is refused and `calendar_attachments_add` is not exposed. The other tools
+still work when no file is named. Without this limit, an agent following
+instructions planted in a message could read any file the user can, such as an
+SSH key or a token cache, and send it to anyone.
+
+Put only files you mean to share in the directory. It can be the same directory
+as `--download-dir`. The CLI is unaffected: outside MCP, `--attach`, `--inline`
+and file arguments read whatever path you give.
 
 ## Delegated mailboxes
 

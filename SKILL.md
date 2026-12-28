@@ -551,7 +551,10 @@ Enforced at the API layer, so they hold across every entry path.
 ```bash
 mog mcp                                  # stdio, read-only by default
 mog mcp --allow-write mail_drafts_create # opt into a curated safe write (repeatable)
+mog mcp --upload-dir ~/outbox --allow-send mail_send  # attachments/inline images only from ~/outbox
 ```
+
+Under MCP, local file paths (`attach`, `inline`, the `calendar_attachments_add` file) are refused unless the server was started with `--upload-dir`, and are then confined to it. Saved files are likewise confined to `--download-dir`.
 
 MCP clients discover tools over the protocol and don't read this file — full setup, the tool inventory, and client config are in the README's "MCP Server" section.
 

@@ -72,14 +72,24 @@ func (s *saveScope) rel(out string) (string, error) {
 	if !s.enabled() {
 		return "", fmt.Errorf("%w: %s", errSavesOff, s.refusal)
 	}
-	if !filepath.IsAbs(out) {
-		out = filepath.Join(s.path, out)
-	}
-	rel, err := filepath.Rel(s.path, filepath.Clean(out))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel, ok := relWithin(s.path, out)
+	if !ok {
 		return "", fmt.Errorf("%s is outside --download-dir %s", out, s.path)
 	}
 	return rel, nil
+}
+
+// relWithin returns p relative to base, taking a relative p under base, and
+// reports false if it lexically leaves base.
+func relWithin(base, p string) (string, bool) {
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(base, p)
+	}
+	rel, err := filepath.Rel(base, filepath.Clean(p))
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return rel, true
 }
 
 // dir confines and creates an output directory, returning it as an absolute

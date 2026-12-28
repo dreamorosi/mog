@@ -133,8 +133,9 @@ type RunContext struct {
 	client    *graphapi.Client
 	store     secrets.Store
 	cfg       *config.Config
-	cache     *mcpCache  // non-nil for MCP tool calls; caches store, cfg, client across calls
-	saves     *saveScope // set for MCP tool calls; nil for the CLI
+	cache     *mcpCache    // non-nil for MCP tool calls; caches store, cfg, client across calls
+	saves     *saveScope   // set for MCP tool calls; nil for the CLI
+	uploads   *uploadScope // set for MCP tool calls; nil for the CLI
 	// stdinIsProtocol marks an MCP tool call, whose stdin is the client's
 	// connection rather than input for the command.
 	stdinIsProtocol bool
