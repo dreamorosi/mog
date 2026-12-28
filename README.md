@@ -20,12 +20,6 @@ brew install rlrghb/tap/olk
 go install github.com/rlrghb/olkcli/cmd/olk@latest
 ```
 
-The npm package is `olkcli`; the installed command is `olk`:
-
-```bash
-npm install -g olkcli
-```
-
 See [macOS notes](docs/authentication.md#macos-keychain) if macOS asks for
 Keychain access after an upgrade.
 
@@ -53,9 +47,7 @@ olk auth login --enterprise
 - **OpenClaw:** Install the [olk skill from ClawHub](https://clawhub.ai/rlrghb/skills/olk).
 - **Claude Code:** Run `claude mcp add --scope user outlook -- olk mcp`.
 - **Codex:** Run `codex mcp add outlook -- olk mcp`.
-- **Other MCP clients:** Find `io.github.rlrghb/outlook` in the
-  [official MCP Registry](https://registry.modelcontextprotocol.io/), or
-  configure your client to run `olk mcp`.
+- **Other MCP clients:** Configure your client to run `olk mcp`.
 
 MCP exposes read tools by default; write, send, and destructive tools require
 explicit opt-in. See [MCP and AI agents](docs/mcp.md) for details.
