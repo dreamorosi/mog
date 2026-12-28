@@ -1,4 +1,4 @@
-module github.com/rlrghb/olkcli
+module github.com/dreamorosi/mog
 
 go 1.26.4
 

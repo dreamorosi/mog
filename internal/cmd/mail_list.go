@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 type MailListCmd struct {
-	Folder  string  `help:"Mail folder ID, well-known name, or path (for example Inbox/2026)" short:"f" env:"OLK_MAIL_FOLDER" default:"inbox"`
+	Folder  string  `help:"Mail folder ID, well-known name, or path (for example Inbox/2026)" short:"f" env:"MOG_MAIL_FOLDER" default:"inbox"`
 	Top     int32   `help:"Number of messages to return" default:"25" short:"n"`
 	Unread  bool    `help:"Show only unread messages" short:"u"`
 	From    string  `help:"Filter by sender email"`
@@ -120,7 +120,7 @@ func (c *MailListCmd) Run(ctx *RunContext) error {
 	}
 	folder := c.Folder
 	if folder == "" {
-		// Shortcuts such as `olk inbox` construct MailListCmd directly, so
+		// Shortcuts such as `mog inbox` construct MailListCmd directly, so
 		// Kong's struct-tag default is not applied to those paths.
 		folder = defaultMailListFolder
 	}

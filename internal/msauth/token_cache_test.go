@@ -13,7 +13,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 type countingStore struct {
@@ -63,7 +63,7 @@ func TestStoreTokenPersistsAccessTokenAndExpiry(t *testing.T) {
 
 func TestGetCredentialUsesPersistedAccessToken(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	var tokenCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -107,7 +107,7 @@ func TestGetCredentialUsesPersistedAccessToken(t *testing.T) {
 
 func TestGetCredentialRefreshesWhenExpiredOrMissingAccessToken(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	var tokenCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -178,7 +178,7 @@ func TestGetCredentialRefreshesWhenExpiredOrMissingAccessToken(t *testing.T) {
 
 func TestCachedTokenCredentialReusesMemoryAndRefreshesOnExpiry(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	var tokenCalls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -252,7 +252,7 @@ func TestCachedTokenCredentialReusesMemoryAndRefreshesOnExpiry(t *testing.T) {
 
 func TestCachedTokenCredentialInvalidatedOnLogout(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	store := newLockedStore()
 	const email = "user@example.com"
@@ -310,7 +310,7 @@ func TestCachedTokenCredentialInvalidatedOnLogout(t *testing.T) {
 
 func TestCachedTokenCredentialInvalidatedOnPartialLogout(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	store := newLockedStore()
 	const email = "user@example.com"
@@ -356,7 +356,7 @@ func TestCachedTokenCredentialInvalidatedOnPartialLogout(t *testing.T) {
 
 func TestCachedTokenCredentialFailsClosedOnEpochReadError(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	store := newLockedStore()
 	const email = "user@example.com"

@@ -247,7 +247,7 @@ func TestNoNonDestructiveCuratedCommandConsultsForce(t *testing.T) {
 		}
 		if readsForce[typ.Name()] {
 			t.Errorf("curated tool %q is not destructive yet %s reads --force; an ambient "+
-				"OLK_FORCE would then reach it, so either reclassify the tool or carry the flag",
+				"MOG_FORCE would then reach it, so either reclassify the tool or carry the flag",
 				ct.name, typ.Name())
 		}
 	}

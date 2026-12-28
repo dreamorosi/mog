@@ -17,8 +17,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 // windowsOS is the runtime.GOOS value for Windows.
@@ -182,7 +182,7 @@ func (a *Authenticator) GetCredential(ctx context.Context, email string) (azcore
 	mu := emailMutex(email)
 	mu.Lock()
 	defer mu.Unlock()
-	// The same for other olk processes, and against a concurrent sign-out:
+	// The same for other mog processes, and against a concurrent sign-out:
 	// the token is loaded under the lock, so a sign-out that came first is
 	// seen as a missing token rather than undone by the store below.
 	unlock, err := lockAccount(ctx, email)

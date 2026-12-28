@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sign a development build of olk with a stable identity.
+# Sign a development build of mog with a stable identity.
 #
 # macOS ties a "Always Allow" Keychain grant to the binary's designated
 # requirement: its signing identifier plus its certificate. The ad-hoc
@@ -7,13 +7,13 @@
 # would ask for Keychain access again. Signing every build with the same
 # certificate and identifier keeps one grant for all of them.
 #
-# Usage: OLK_CODESIGN_IDENTITY=<name or SHA-1> scripts/macos-dev-sign.sh [binary]
-# Optional: OLK_CODESIGN_IDENTIFIER (default com.rlrghb.olk.dev).
+# Usage: MOG_CODESIGN_IDENTITY=<name or SHA-1> scripts/macos-dev-sign.sh [binary]
+# Optional: MOG_CODESIGN_IDENTIFIER (default com.dreamorosi.mog.dev).
 set -euo pipefail
 
-binary="${1:-bin/olk}"
-identity="${OLK_CODESIGN_IDENTITY:-}"
-identifier="${OLK_CODESIGN_IDENTIFIER:-com.rlrghb.olk.dev}"
+binary="${1:-bin/mog}"
+identity="${MOG_CODESIGN_IDENTITY:-}"
+identifier="${MOG_CODESIGN_IDENTIFIER:-com.dreamorosi.mog.dev}"
 
 die() {
 	printf 'macos-dev-sign: %s\n' "$*" >&2
@@ -27,10 +27,10 @@ command -v codesign >/dev/null ||
 [[ -x "$binary" ]] || die "$binary is missing or not executable. Run make build first."
 
 if [[ -z "$identity" ]]; then
-	printf 'macos-dev-sign: OLK_CODESIGN_IDENTITY is not set. %s\n' \
+	printf 'macos-dev-sign: MOG_CODESIGN_IDENTITY is not set. %s\n' \
 		'Code-signing identities in your keychains:' >&2
 	security find-identity -v -p codesigning >&2 || true
-	die "set OLK_CODESIGN_IDENTITY to one of the names or SHA-1 hashes above," \
+	die "set MOG_CODESIGN_IDENTITY to one of the names or SHA-1 hashes above," \
 		"or create a local certificate with scripts/macos-dev-cert.sh."
 fi
 
@@ -38,7 +38,7 @@ identities="$(security find-identity -v -p codesigning)" ||
 	die "security find-identity failed; unlock the login keychain and run make sign again."
 
 # Resolve the identity to one certificate hash. Matching the whole hash field
-# or the whole quoted name keeps a prefix such as "olk" from passing, and
+# or the whole quoted name keeps a prefix such as "mog" from passing, and
 # signing by hash keeps two certificates that share a name from reaching
 # codesign as an ambiguous name. The same certificate listed once per keychain
 # has one hash and is accepted.
@@ -54,18 +54,18 @@ if [[ -z "$hashes" ]]; then
 		"List them with: security find-identity -v -p codesigning"
 fi
 if [[ "$hashes" == *$'\n'* ]]; then
-	die "several certificates are named '$identity'. Set OLK_CODESIGN_IDENTITY to one of" \
+	die "several certificates are named '$identity'. Set MOG_CODESIGN_IDENTITY to one of" \
 		"these SHA-1 hashes instead: ${hashes//$'\n'/ }"
 fi
 hash="$hashes"
 
 # Refuse anything that is not a development-namespace build. A release binary
-# signed with a local certificate would share the installed olk's Keychain
+# signed with a local certificate would share the installed mog's Keychain
 # items under a different identity, which is the prompt this script exists to
 # avoid. Older releases print no namespace at all, so a missing value refuses
-# too. `olk version` does not open the credential store.
+# too. `mog version` does not open the credential store.
 if ! version_json="$("$binary" version --json 2>/dev/null)"; then
-	die "$binary version --json failed; is $binary an olk binary?"
+	die "$binary version --json failed; is $binary an mog binary?"
 fi
 namespace="$(plutil -extract namespace raw -o - - <<<"$version_json" 2>/dev/null)" ||
 	namespace=""
@@ -74,8 +74,8 @@ case "$namespace" in
 	die "$binary does not report a storage namespace, so it may be a release build." \
 		"Rebuild with make build."
 	;;
-olk)
-	die "$binary uses the release namespace 'olk'." \
+mog)
+	die "$binary uses the release namespace 'mog'." \
 		"Only development builds (make build) may be signed locally."
 	;;
 esac

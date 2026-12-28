@@ -267,7 +267,7 @@ func stagingCoordinatorLockPath(dir string) string {
 	}
 	dir = filepath.Clean(dir)
 	sum := sha256.Sum256([]byte(dir))
-	name := fmt.Sprintf(".olk-keyring-%x.lock", sum[:8])
+	name := fmt.Sprintf(".mog-keyring-%x.lock", sum[:8])
 	return filepath.Join(filepath.Dir(dir), name)
 }
 

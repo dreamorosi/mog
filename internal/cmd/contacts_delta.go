@@ -3,7 +3,7 @@ package cmd
 import (
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // ContactsDeltaCmd performs an incremental sync of contacts via Graph's delta

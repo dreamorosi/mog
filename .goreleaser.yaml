@@ -5,9 +5,9 @@ before:
     - go mod tidy
 
 builds:
-  - id: olk-darwin
-    main: ./cmd/olk
-    binary: olk
+  - id: mog-darwin
+    main: ./cmd/mog
+    binary: mog
     env:
       - CGO_ENABLED=1
     goos:
@@ -17,12 +17,12 @@ builds:
       - arm64
     ldflags:
       - -s -w
-      - -X github.com/rlrghb/olkcli/internal/cmd.Version={{.Version}}
-      - -X github.com/rlrghb/olkcli/internal/cmd.Commit={{.Commit}}
-      - -X github.com/rlrghb/olkcli/internal/cmd.Date={{.Date}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Version={{.Version}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Commit={{.Commit}}
+      - -X github.com/dreamorosi/mog/internal/cmd.Date={{.Date}}
 
 archives:
-  - name_template: "olk_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - name_template: "mog_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     formats:
       - tar.gz
 
@@ -43,27 +43,3 @@ changelog:
       - "^test:"
       - "^ci:"
 
-homebrew_casks:
-  - repository:
-      owner: rlrghb
-      name: homebrew-tap
-      token: "{{ .Env.TAP_GITHUB_TOKEN }}"
-    name: olk
-    binaries:
-      - olk
-    homepage: https://github.com/rlrghb/olkcli
-    description: CLI for Microsoft Outlook via Microsoft Graph API
-    license: MIT
-    # The macOS binary is unsigned, so Homebrew's cask quarantine makes
-    # Gatekeeper SIGKILL it on first run ("killed: 9"). Strip the quarantine
-    # flag on install. This is the goreleaser-documented pattern for unsigned
-    # casks (cf. gibo, GraalVM, Stream CLI). Remove once the build is
-    # Developer ID-signed + notarized.
-    # GoReleaser's dedicated install_steps hook requires v2.19 (unreleased).
-    # Use the supported custom block so stable releases emit Homebrew's new DSL.
-    custom_block: |
-      postflight_steps do
-        on_macos do
-          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ "{{staged_path}}" }}/olk"]
-        end
-      end

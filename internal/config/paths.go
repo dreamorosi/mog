@@ -7,18 +7,18 @@ import (
 )
 
 // DefaultNamespace is the storage namespace of released and installed builds.
-const DefaultNamespace = "olk"
+const DefaultNamespace = "mog"
 
 // Namespace names the configuration directory and the credential-store
 // entries this binary uses. Released builds keep DefaultNamespace. `make
-// build` sets it at link time to "olk-dev", so a development binary keeps its
+// build` sets it at link time to "mog-dev", so a development binary keeps its
 // own accounts and tokens and never reads or rewrites an installed binary's
 // keychain items, which on macOS would otherwise raise Keychain prompts for
 // whichever of the two builds did not create the item.
 var Namespace = DefaultNamespace
 
 func resolveConfigDir() (dir, fallbackParent string) {
-	if envDir := os.Getenv("OLK_CONFIG_DIR"); envDir != "" {
+	if envDir := os.Getenv("MOG_CONFIG_DIR"); envDir != "" {
 		return envDir, ""
 	}
 	if cfgDir, err := os.UserConfigDir(); err == nil && filepath.IsAbs(cfgDir) {

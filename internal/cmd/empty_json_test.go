@@ -92,7 +92,7 @@ func TestEmptyResultsJSONOutput(t *testing.T) {
 }
 
 func TestAuthListAndStatusEmptyJSONOutput(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	memStore := &memSecretsStore{data: map[string]string{}}
 
 	t.Run("auth list empty", func(t *testing.T) {

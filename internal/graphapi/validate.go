@@ -235,7 +235,7 @@ func scopeUpgradeError(action string, err error) error {
 		(strings.Contains(lower, "access") && strings.Contains(lower, "denied")) ||
 		strings.Contains(lower, "authorization_requestdenied")
 	if needsReauth {
-		return wrapGraph(err, "%s: %s\n  Hint: you may need to re-login to grant new permissions: olk auth login", action, msg)
+		return wrapGraph(err, "%s: %s\n  Hint: you may need to re-login to grant new permissions: mog auth login", action, msg)
 	}
 	return wrapGraph(err, "%s: %s", action, msg)
 }

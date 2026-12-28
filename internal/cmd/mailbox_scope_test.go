@@ -339,11 +339,11 @@ func TestMailboxScopedDryRunsWithoutAMailboxAreUnchanged(t *testing.T) {
 	}
 }
 
-// OLK_MAILBOX selects the mailbox exactly as the flag does, and an empty
+// MOG_MAILBOX selects the mailbox exactly as the flag does, and an empty
 // --mailbox is the documented way back to the signed-in user's own mailbox
 // while the variable is exported.
 func TestMailboxFromTheEnvironmentAndItsOverride(t *testing.T) {
-	t.Setenv("OLK_MAILBOX", "shared@example.com")
+	t.Setenv("MOG_MAILBOX", "shared@example.com")
 	command := mailboxScopedCommand{path: []string{"todo", "lists", "list"}}
 	for _, tc := range []struct {
 		name   string

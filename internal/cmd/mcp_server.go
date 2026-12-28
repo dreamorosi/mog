@@ -25,7 +25,7 @@ const (
 	tierDestructive                 // --allow-destructive: hard-deletes server data
 )
 
-// curatedTool maps an MCP tool name to the olk leaf command it runs. The set is
+// curatedTool maps an MCP tool name to the mog leaf command it runs. The set is
 // hand-picked and read-first rather than reflecting the whole CLI, so a new
 // command is never auto-exposed to an agent.
 type curatedTool struct {
@@ -134,7 +134,7 @@ type mcpConfig struct {
 // callEnv carries the operator's launch-time context into each tool call.
 //
 // A call re-parses a fresh CLI from a rebuilt argv, so nothing set on the
-// `olk mcp` command line survives on its own: only OLK_* environment variables
+// `mog mcp` command line survives on its own: only MOG_* environment variables
 // do, because kong re-reads them on every parse. Left unpropagated, a server
 // started with `--mailbox boss@example.com` silently served the operator's own
 // mailbox instead.
@@ -236,14 +236,14 @@ const defaultMaxOutputBytes = 100_000
 const helpFlagName = "help"
 
 // conciseArg is a synthetic boolean injected into every read tool's schema. It
-// maps to olk's global --concise flag (which isn't a per-command flag, so it
+// maps to mog's global --concise flag (which isn't a per-command flag, so it
 // wouldn't otherwise appear in the tool schema), letting an agent shrink a
 // response per call without affecting tools where the body is the point.
 const conciseArg = "concise"
 
 // mailboxArg is a synthetic string injected into the schema of mailbox-aware
 // tools, but only when the operator has named permitted mailboxes with
-// --allow-mailbox. It maps to olk's global --mailbox flag. Without that flag the
+// --allow-mailbox. It maps to mog's global --mailbox flag. Without that flag the
 // property is absent everywhere, so an agent has no way to choose a mailbox and
 // the server behaves exactly as it did before.
 const mailboxArg = "mailbox"
@@ -358,7 +358,7 @@ func (b *toolBinding) readOnly() bool { return b.tier == tierRead }
 // no-op Exit prevents kong from calling os.Exit on the in-process reparse path.
 func newKongParser(cli *CLI) (*kong.Kong, error) {
 	return kong.New(cli,
-		kong.Name("olk"),
+		kong.Name("mog"),
 		kong.Description("Microsoft Outlook CLI - Access email, calendar, and contacts from the command line"),
 		kong.ConfigureHelp(kong.HelpOptions{Compact: true}),
 		kong.Vars{"version": Version},
@@ -375,7 +375,7 @@ func buildMCPServer(cfg *mcpConfig) (*mcp.Server, []*toolBinding, error) {
 	}
 	leaves := indexLeaves(k.Model.Node)
 
-	srv := mcp.NewServer(&mcp.Implementation{Name: "olk", Version: Version}, nil)
+	srv := mcp.NewServer(&mcp.Implementation{Name: "mog", Version: Version}, nil)
 
 	maxOut := cfg.maxOutputBytes
 	if maxOut <= 0 {

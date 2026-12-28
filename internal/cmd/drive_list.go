@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveListCmd lists all drives for the current user.

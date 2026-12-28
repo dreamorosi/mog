@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 func TestCaptureStd_DirectAndPrinter(t *testing.T) {

@@ -1,11 +1,11 @@
-# Enterprise setup: creating an olk Entra app registration (CLI-first, no click-ops)
+# Enterprise setup: creating an mog Entra app registration (CLI-first, no click-ops)
 
-Goal: a tenant-controlled **public client** app registration for `olk`, with delegated
+Goal: a tenant-controlled **public client** app registration for `mog`, with delegated
 Microsoft Graph permissions pre-approved by admin consent, optionally restricted to
 assigned users or a group, usable as:
 
 ```bash
-olk auth login --browser --enterprise --client-id <APP_ID> --tenant-id <TENANT_ID>
+mog auth login --browser --enterprise --client-id <APP_ID> --tenant-id <TENANT_ID>
 ```
 
 Terminology decoder (Microsoft uses three names for two objects):
@@ -16,8 +16,8 @@ Terminology decoder (Microsoft uses three names for two objects):
 | **Enterprise application** (`servicePrincipal`) | Enterprise applications blade / `az ad sp` | Admin-consent grants, user/group assignment, the sign-in kill switch |
 
 Creating the registration and then `az ad sp create` gives you both. "Roles" are not
-involved — olk uses **delegated permissions (scopes)**, approved via **admin consent**.
-App roles only apply to app-only/daemon identities, which olk deliberately does not use.
+involved — mog uses **delegated permissions (scopes)**, approved via **admin consent**.
+App roles only apply to app-only/daemon identities, which mog deliberately does not use.
 
 ## 0. Install the Azure CLI
 
@@ -71,7 +71,7 @@ What it does, step by step (so you can audit or cherry-pick):
    redirect URI:
 
    ```bash
-   az ad app create --display-name "olk CLI" \
+   az ad app create --display-name "mog CLI" \
      --sign-in-audience AzureADMyOrg \
      --public-client-redirect-uris "http://localhost/callback" \
      --is-fallback-public-client true
@@ -79,7 +79,7 @@ What it does, step by step (so you can audit or cherry-pick):
 
    - `--public-client-redirect-uris` = the portal's "Mobile and desktop applications"
      platform. Entra ignores the **port** when matching `http://localhost` redirect
-     URIs, so the portless registration matches olk's random login-time port.
+     URIs, so the portless registration matches mog's random login-time port.
    - `--is-fallback-public-client true` = the portal's "Allow public client flows =
      Yes" (needed for the device-code fallback).
    - No secret, no certificate — a public client never has one.
@@ -147,15 +147,15 @@ What it does, step by step (so you can audit or cherry-pick):
 
 ```bash
 az ad app permission list-grants --id <APP_ID> --show-resource-name -o table   # consent landed
-olk auth login --browser --enterprise --client-id <APP_ID> --tenant-id <TENANT_ID>
+mog auth login --browser --enterprise --client-id <APP_ID> --tenant-id <TENANT_ID>
 ```
 
 Success = browser opens → corporate sign-in (CA policies and all) → "Sign-in
 complete" page → terminal prints `Logged in as …`. Then confirm Graph access:
-`olk mail list -n 3`.
+`mog mail list -n 3`.
 
 Afterwards, check **Entra → Sign-in logs** for the event: the client app should be
-"olk CLI", and if the browser session came from a compliant device your
+"mog CLI", and if the browser session came from a compliant device your
 require-compliant-device CA policy should show **satisfied** (device code flow can
 never do this — that's the point of `--browser`).
 
@@ -165,18 +165,18 @@ never do this — that's the point of `--browser`).
   blocks all sign-ins through the app instantly.
 - **Revoke a user's tokens**: `az rest --method POST --url "https://graph.microsoft.com/v1.0/users/<UPN>/revokeSignInSessions"`
   (refresh tokens die immediately; access tokens age out within ~60–90 min).
-- **Audit usage**: Sign-in logs filter → Application = "olk CLI".
+- **Audit usage**: Sign-in logs filter → Application = "mog CLI".
 - The app registration is inert without a user: no secret exists, and the client ID
   is not a credential.
 
 ## Portal fallback (if you must)
 
-Entra admin center → **App registrations** → New registration → name `olk CLI`,
+Entra admin center → **App registrations** → New registration → name `mog CLI`,
 single tenant, platform **Public client/native (mobile & desktop)** with URI
 `http://localhost/callback` → Register. Then: **Authentication** → Advanced →
 Allow public client flows = Yes → Save. **API permissions** → Add a permission →
 Microsoft Graph → Delegated → add the scope list above → **Grant admin consent
-for <tenant>**. **Enterprise applications** → olk CLI → Properties → Assignment
+for <tenant>**. **Enterprise applications** → mog CLI → Properties → Assignment
 required = Yes → Users and groups → add your group.
 
 ## PowerShell alternative (for completeness)

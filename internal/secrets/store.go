@@ -12,13 +12,13 @@ import (
 	"github.com/99designs/keyring"
 	"golang.org/x/term"
 
-	"github.com/rlrghb/olkcli/internal/config"
+	"github.com/dreamorosi/mog/internal/config"
 )
 
 // tokenPrefix is the key of a token inside the store. It stays the same in
 // every build; config.Namespace is what separates one build's store from
 // another's.
-const tokenPrefix = "olk:token:"
+const tokenPrefix = "mog:token:"
 
 // Store defines the interface for credential storage.
 type Store interface {
@@ -63,7 +63,7 @@ func stderrPromptWithContext(ctx context.Context, prompt string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf(
 			"cannot open terminal for password prompt: %w\n"+
-				"Set OLK_KEYRING_PASSWORD to provide the keyring password non-interactively", err)
+				"Set MOG_KEYRING_PASSWORD to provide the keyring password non-interactively", err)
 	}
 	defer tty.Close()
 
@@ -128,10 +128,10 @@ func NewKeyringStoreContext(ctx context.Context) (*KeyringStore, error) {
 		}
 	}
 
-	// Use OLK_KEYRING_PASSWORD for non-interactive/headless environments;
+	// Use MOG_KEYRING_PASSWORD for non-interactive/headless environments;
 	// otherwise prompt on stderr to avoid corrupting piped output.
 	var passwordFunc keyring.PromptFunc
-	if pw := os.Getenv("OLK_KEYRING_PASSWORD"); pw != "" {
+	if pw := os.Getenv("MOG_KEYRING_PASSWORD"); pw != "" {
 		passwordFunc = keyring.FixedStringPrompt(pw)
 	} else {
 		passwordFunc = func(prompt string) (string, error) {
@@ -189,7 +189,7 @@ func keyringConfig(fileDir string, passwordFunc keyring.PromptFunc) keyring.Conf
 
 // Set stores a value under the given key. The item carries a label and a
 // description because macOS shows the label in its access prompt: without
-// one the dialog reads `olk wants to access key "" in your keychain`, which
+// one the dialog reads `mog wants to access key "" in your keychain`, which
 // gives the person no way to tell which account or purpose is being asked
 // about.
 //
@@ -203,7 +203,7 @@ func keyringConfig(fileDir string, passwordFunc keyring.PromptFunc) keyring.Conf
 //
 // The keyring library adds the item and falls back to updating it when the
 // add reports a duplicate. That update has been seen to fail with
-// errSecDuplicateItem (-25299) when several olk processes refreshed the same
+// errSecDuplicateItem (-25299) when several mog processes refreshed the same
 // account's token at once. The write is retried once after a short pause;
 // if the retry fails too, its error is returned.
 func (s *KeyringStore) Set(key, value string) error {
@@ -233,7 +233,7 @@ func isKeychainDuplicate(err error) bool {
 }
 
 // ItemLabel is the human-readable name a stored key gets in the OS
-// credential store, e.g. "olk token for someone@example.com".
+// credential store, e.g. "mog token for someone@example.com".
 func ItemLabel(key string) string {
 	if IsTokenKey(key) {
 		return config.Namespace + " token for " + strings.TrimPrefix(key, tokenPrefix)
@@ -265,12 +265,12 @@ func (s *KeyringStore) Keys() ([]string, error) {
 }
 
 // TokenKey returns the canonical keyring key for a given email address.
-// Format: olk:token:<email>
+// Format: mog:token:<email>
 func TokenKey(email string) string {
 	return tokenPrefix + strings.ToLower(email)
 }
 
-// IsTokenKey reports whether a keyring key is an olk token entry.
+// IsTokenKey reports whether a keyring key is an mog token entry.
 func IsTokenKey(key string) bool {
 	return strings.HasPrefix(key, tokenPrefix)
 }

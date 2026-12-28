@@ -8,20 +8,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/msauth"
-	"github.com/rlrghb/olkcli/internal/outfmt"
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/msauth"
+	"github.com/dreamorosi/mog/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
-// loginTimeout bounds `olk auth login`. Microsoft device codes also last 900
+// loginTimeout bounds `mog auth login`. Microsoft device codes also last 900
 // seconds, and this budget starts before the code is requested, so it is
 // usually the timer that ends a device-code login nobody completes.
 const loginTimeout = 15 * time.Minute
 
 // errLoginTimedOut replaces a bare "context deadline exceeded" when the login
 // command's own time budget runs out before sign-in completes.
-var errLoginTimedOut = errors.New("sign-in was not completed within 15 minutes; run 'olk auth login' again")
+var errLoginTimedOut = errors.New("sign-in was not completed within 15 minutes; run 'mog auth login' again")
 
 // explainLoginTimeout reports the device login budget running out in plain words.
 // Browser errors already include recovery advice and pass through unchanged,
@@ -45,11 +45,11 @@ type AuthCmd struct {
 }
 
 type AuthLoginCmd struct {
-	ClientID   string   `help:"OAuth2 client ID" env:"OLK_CLIENT_ID"`
-	TenantID   string   `help:"Azure AD tenant ID" env:"OLK_TENANT_ID" default:"common"`
+	ClientID   string   `help:"OAuth2 client ID" env:"MOG_CLIENT_ID"`
+	TenantID   string   `help:"Azure AD tenant ID" env:"MOG_TENANT_ID" default:"common"`
 	ReadOnly   bool     `help:"Request read-only permissions"`
-	Enterprise bool     `help:"Request enterprise scopes (work/school accounts)" env:"OLK_ENTERPRISE"`
-	Browser    bool     `help:"Sign in via the system browser (auth-code + PKCE) instead of device code" env:"OLK_BROWSER"`
+	Enterprise bool     `help:"Request enterprise scopes (work/school accounts)" env:"MOG_ENTERPRISE"`
+	Browser    bool     `help:"Sign in via the system browser (auth-code + PKCE) instead of device code" env:"MOG_BROWSER"`
 	Scope      []string `help:"Additional OAuth scopes to request (repeatable, e.g. --scope Mail.Read.Shared)" name:"scope"`
 }
 
@@ -217,7 +217,7 @@ func (c *AuthCleanCmd) Run(ctx *RunContext) error {
 	if keys, err := auth.Store.Keys(); err == nil {
 		for _, key := range keys {
 			if secrets.IsTokenKey(key) {
-				email := strings.TrimPrefix(key, "olk:token:")
+				email := strings.TrimPrefix(key, "mog:token:")
 				if err := auth.CleanOrphanedToken(email); err != nil {
 					fmt.Fprintf(os.Stderr, "warning: could not clean orphaned token %s: %s\n", outfmt.Sanitize(key), outfmt.Sanitize(err.Error()))
 					errs = append(errs, err)
@@ -274,7 +274,7 @@ func (c *AuthListCmd) Run(ctx *RunContext) error {
 		if ctx.Flags.JSON {
 			return ctx.Printer().PrintJSON([]msauth.AccountInfo{}, 0, "")
 		}
-		fmt.Println("No accounts configured. Run 'olk auth login' to get started.")
+		fmt.Println("No accounts configured. Run 'mog auth login' to get started.")
 		return nil
 	}
 
@@ -320,7 +320,7 @@ func (c *AuthStatusCmd) Run(ctx *RunContext) error {
 				Status: "unconfigured",
 			}, 0, "")
 		}
-		fmt.Println("No account configured. Run 'olk auth login' to get started.")
+		fmt.Println("No account configured. Run 'mog auth login' to get started.")
 		return nil
 	}
 
@@ -329,7 +329,7 @@ func (c *AuthStatusCmd) Run(ctx *RunContext) error {
 	if err != nil {
 		if !ctx.Flags.JSON {
 			fmt.Printf("Account: %s\nStatus: Invalid (token expired or revoked)\n", outfmt.Sanitize(email))
-			fmt.Println("Run 'olk auth login' to re-authenticate.")
+			fmt.Println("Run 'mog auth login' to re-authenticate.")
 		}
 		return fmt.Errorf("graph client: %w", err)
 	}

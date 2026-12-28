@@ -17,11 +17,11 @@ import (
 
 	"github.com/alecthomas/kong"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/graphapi"
-	"github.com/rlrghb/olkcli/internal/msauth"
-	"github.com/rlrghb/olkcli/internal/outfmt"
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/msauth"
+	"github.com/dreamorosi/mog/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 var (
@@ -31,33 +31,33 @@ var (
 )
 
 type RootFlags struct {
-	JSON         bool         `help:"Output as JSON" env:"OLK_JSON"`
-	Plain        bool         `help:"Output as plain TSV" env:"OLK_PLAIN"`
-	Account      string       `help:"Account email to use" env:"OLK_ACCOUNT"`
-	Mailbox      string       `help:"Run mailbox-scoped commands (mail, folders, calendar, contacts, To Do, rules, categories, automatic replies) against a different user's mailbox via delegated access (needs the matching .Shared scope at login where Microsoft provides one, and access to the mailbox in Exchange; sending also requires Mail.Send.Shared, Send As or Send on Behalf Of, and Full Access)" env:"OLK_MAILBOX"`
-	Verbose      bool         `help:"Verbose output" short:"v" env:"OLK_VERBOSE"`
-	DryRun       bool         `help:"Dry run mode" env:"OLK_DRY_RUN"`
-	Force        bool         `help:"Force operation" env:"OLK_FORCE"`
-	Color        string       `help:"Color mode: auto|never|always" default:"auto" env:"OLK_COLOR" enum:"auto,never,always"`
-	Select       SelectFields `help:"Comma-separated fields to output" env:"OLK_SELECT"`
-	ResultsOnly  bool         `help:"Output only the results array (no envelope)" env:"OLK_RESULTS_ONLY"`
-	Concise      bool         `help:"Drop large free-text fields (message/event/task bodies, previews, attendee lists) from JSON output to reduce size" env:"OLK_CONCISE"`
-	Timeout      int          `help:"Request timeout in seconds" default:"60" env:"OLK_TIMEOUT"`
-	TimeZone     string       `help:"IANA time zone for display (e.g. America/New_York, Local, UTC)" name:"tz" env:"OLK_TIMEZONE"`
-	ImmutableIDs bool         `help:"Use Outlook IDs that remain stable across moves within one mailbox" name:"immutable-ids" env:"OLK_IMMUTABLE_IDS"`
+	JSON         bool         `help:"Output as JSON" env:"MOG_JSON"`
+	Plain        bool         `help:"Output as plain TSV" env:"MOG_PLAIN"`
+	Account      string       `help:"Account email to use" env:"MOG_ACCOUNT"`
+	Mailbox      string       `help:"Run mailbox-scoped commands (mail, folders, calendar, contacts, To Do, rules, categories, automatic replies) against a different user's mailbox via delegated access (needs the matching .Shared scope at login where Microsoft provides one, and access to the mailbox in Exchange; sending also requires Mail.Send.Shared, Send As or Send on Behalf Of, and Full Access)" env:"MOG_MAILBOX"`
+	Verbose      bool         `help:"Verbose output" short:"v" env:"MOG_VERBOSE"`
+	DryRun       bool         `help:"Dry run mode" env:"MOG_DRY_RUN"`
+	Force        bool         `help:"Force operation" env:"MOG_FORCE"`
+	Color        string       `help:"Color mode: auto|never|always" default:"auto" env:"MOG_COLOR" enum:"auto,never,always"`
+	Select       SelectFields `help:"Comma-separated fields to output" env:"MOG_SELECT"`
+	ResultsOnly  bool         `help:"Output only the results array (no envelope)" env:"MOG_RESULTS_ONLY"`
+	Concise      bool         `help:"Drop large free-text fields (message/event/task bodies, previews, attendee lists) from JSON output to reduce size" env:"MOG_CONCISE"`
+	Timeout      int          `help:"Request timeout in seconds" default:"60" env:"MOG_TIMEOUT"`
+	TimeZone     string       `help:"IANA time zone for display (e.g. America/New_York, Local, UTC)" name:"tz" env:"MOG_TIMEZONE"`
+	ImmutableIDs bool         `help:"Use Outlook IDs that remain stable across moves within one mailbox" name:"immutable-ids" env:"MOG_IMMUTABLE_IDS"`
 
 	// Capability guards (enforced for CLI, MCP, scripts, and --mailbox alike).
 	// Named --no-write rather than --read-only because `auth login --read-only`
 	// already exists (it requests read-only OAuth scopes).
-	NoWrite       bool `help:"Refuse any mutating operation" env:"OLK_NO_WRITE"`
-	NoSend        bool `help:"Refuse sending mail or meeting invites" env:"OLK_NO_SEND"`
-	NoInput       bool `help:"Fail instead of prompting (headless/agent safety)" env:"OLK_NO_INPUT"`
-	WrapUntrusted bool `help:"Wrap external free-text in untrusted-content markers (JSON/plain output)" env:"OLK_WRAP_UNTRUSTED"`
+	NoWrite       bool `help:"Refuse any mutating operation" env:"MOG_NO_WRITE"`
+	NoSend        bool `help:"Refuse sending mail or meeting invites" env:"MOG_NO_SEND"`
+	NoInput       bool `help:"Fail instead of prompting (headless/agent safety)" env:"MOG_NO_INPUT"`
+	WrapUntrusted bool `help:"Wrap external free-text in untrusted-content markers (JSON/plain output)" env:"MOG_WRAP_UNTRUSTED"`
 
 	// Command-scoping allow/deny lists (comma-separated dotted paths).
-	EnableCommands      string `help:"Allow only these command prefixes (csv; e.g. mail,calendar)" env:"OLK_ENABLE_COMMANDS"`
-	EnableCommandsExact string `help:"Allow only these exact command paths (csv; e.g. mail.list,mail.get)" env:"OLK_ENABLE_COMMANDS_EXACT"`
-	DisableCommands     string `help:"Block these command paths (csv; overrides allows)" env:"OLK_DISABLE_COMMANDS"`
+	EnableCommands      string `help:"Allow only these command prefixes (csv; e.g. mail,calendar)" env:"MOG_ENABLE_COMMANDS"`
+	EnableCommandsExact string `help:"Allow only these exact command paths (csv; e.g. mail.list,mail.get)" env:"MOG_ENABLE_COMMANDS_EXACT"`
+	DisableCommands     string `help:"Block these command paths (csv; overrides allows)" env:"MOG_DISABLE_COMMANDS"`
 }
 
 // SelectFields records whether --select was supplied so an explicit empty
@@ -338,7 +338,7 @@ func (r *RunContext) GraphClient() (*graphapi.Client, error) {
 		email = cfg.GetDefaultAccount()
 	}
 	if email == "" {
-		return nil, fmt.Errorf("no account configured. Run 'olk auth login' first")
+		return nil, fmt.Errorf("no account configured. Run 'mog auth login' first")
 	}
 
 	// Get client config for this account
@@ -398,7 +398,7 @@ func (r *RunContext) GraphClient() (*graphapi.Client, error) {
 }
 
 // Timezone returns the resolved time.Location for display.
-// Precedence: --tz flag > OLK_TIMEZONE env > config file > Local.
+// Precedence: --tz flag > MOG_TIMEZONE env > config file > Local.
 func (r *RunContext) Timezone() (*time.Location, error) {
 	tz := r.Flags.TimeZone
 	if tz == "" {
@@ -432,7 +432,7 @@ type CLI struct {
 	People   PeopleCmd   `cmd:"" help:"People directory search"`
 	Drive    DriveCmd    `cmd:"" help:"OneDrive file operations"`
 	Config   ConfigCmd   `cmd:"" help:"Configuration management"`
-	MCP      MCPCmd      `cmd:"" name:"mcp" help:"Run an MCP server exposing olk as tools (stdio)"`
+	MCP      MCPCmd      `cmd:"" name:"mcp" help:"Run an MCP server exposing mog as tools (stdio)"`
 	Version  VersionCmd  `cmd:"" help:"Show version information"`
 	Whoami   WhoamiCmd   `cmd:"" help:"Show current user profile"`
 	Changes  ChangesCmd  `cmd:"" help:"Unified delta digest across mail, calendar, and contacts"`
@@ -449,7 +449,7 @@ type CLI struct {
 func Execute() int {
 	cli := &CLI{}
 	ctx := kong.Parse(cli,
-		kong.Name("olk"),
+		kong.Name("mog"),
 		kong.Description("Microsoft Outlook CLI - Access email, calendar, and contacts from the command line"),
 		kong.UsageOnError(),
 		kong.ConfigureHelp(kong.HelpOptions{
@@ -562,7 +562,7 @@ func writeCommandError(
 }
 
 func timeoutExplicit(args []string, getenv func(string) string) bool {
-	if getenv != nil && getenv("OLK_TIMEOUT") != "" {
+	if getenv != nil && getenv("MOG_TIMEOUT") != "" {
 		return true
 	}
 	for _, arg := range args {

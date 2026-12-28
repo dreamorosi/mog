@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/rlrghb/olkcli/internal/graphapi"
+import "github.com/dreamorosi/mog/internal/graphapi"
 
 // MailThreadCmd returns every message in a conversation, oldest first. The
 // conversation id comes from a message's conversationId field (shown by mail

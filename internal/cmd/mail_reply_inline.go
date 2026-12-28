@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/graphapi"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 func prepareInlineAttachments(specs []string, body string) ([]graphapi.InlineAttachmentInput, error) {

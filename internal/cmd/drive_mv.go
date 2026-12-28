@@ -3,19 +3,19 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveMvCmd moves or renames a file or folder.
 type DriveMvCmd struct {
 	ItemID  string `arg:"" help:"Item ID to move or rename"`
 	Dest    string `arg:"" help:"Destination folder path or new name"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveMvCmd) Run(ctx *RunContext) error {
 	if looksLikePath(c.ItemID) {
-		return fmt.Errorf("first argument looks like a path; use 'olk drive ls' to find item IDs")
+		return fmt.Errorf("first argument looks like a path; use 'mog drive ls' to find item IDs")
 	}
 
 	driveID, err := resolveDriveID(ctx, c.DriveID)

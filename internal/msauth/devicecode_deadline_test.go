@@ -62,7 +62,7 @@ func TestPollForTokenCallerDeadlineDuringRequestIsNotCodeExpiry(t *testing.T) {
 
 func TestPollForTokenDeviceExpiryHasActionableMessage(t *testing.T) {
 	_, err := PollForToken(context.Background(), testClientID, testTenantID, "fictional-code", 5, 1, "", false)
-	if err == nil || !strings.Contains(err.Error(), "sign-in code expired") || !strings.Contains(err.Error(), "olk auth login") {
+	if err == nil || !strings.Contains(err.Error(), "sign-in code expired") || !strings.Contains(err.Error(), "mog auth login") {
 		t.Fatalf("device expiry error = %v, want explanation and retry command", err)
 	}
 }
@@ -76,7 +76,7 @@ func TestPollForTokenProviderExpiryHasActionableMessage(t *testing.T) {
 	defer srv.Close()
 	overrideAuthority(t, srv.URL)
 	_, err := PollForToken(context.Background(), testClientID, testTenantID, "fictional-code", 1, 60, "", false)
-	if err == nil || !strings.Contains(err.Error(), "sign-in code expired") || !strings.Contains(err.Error(), "olk auth login") {
+	if err == nil || !strings.Contains(err.Error(), "sign-in code expired") || !strings.Contains(err.Error(), "mog auth login") {
 		t.Fatalf("provider expiry error = %v, want explanation and retry command", err)
 	}
 }

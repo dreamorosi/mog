@@ -3,7 +3,7 @@ package main
 import (
 	"os"
 
-	"github.com/rlrghb/olkcli/internal/cmd"
+	"github.com/dreamorosi/mog/internal/cmd"
 )
 
 func main() {

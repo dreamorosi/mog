@@ -3,7 +3,7 @@
 Start the stdio MCP server with:
 
 ```bash
-olk mcp
+mog mcp
 ```
 
 The server exposes a curated, read-first tool registry rather than the entire
@@ -13,10 +13,10 @@ opt-in, and send/destructive operations use separate tiers.
 ## Safety controls
 
 ```bash
-olk mcp --allow-write mail_mark,contacts_update
-olk mcp --allow-send calendar_respond
-olk mcp --allow-destructive calendar_delete
-olk mcp --no-write --no-send
+mog mcp --allow-write mail_mark,contacts_update
+mog mcp --allow-send calendar_respond
+mog mcp --allow-destructive calendar_delete
+mog mcp --no-write --no-send
 ```
 
 MCP calls force `--no-input` and `--wrap-untrusted`, capture stdout/stderr, and
@@ -30,7 +30,7 @@ same safety guarantees apply to CLI, MCP, and scripts.
 Tools cannot write local files unless the server names a directory for them:
 
 ```bash
-olk mcp --download-dir ~/Downloads/olk
+mog mcp --download-dir ~/Downloads/mog
 ```
 
 Attachment saves and `.eml` exports then land under that directory. A relative
@@ -45,7 +45,7 @@ start-up scripts or launch agents.
 A tool call runs the command against the mailbox the server was started with:
 
 ```bash
-olk mcp --mailbox team@example.com
+mog mcp --mailbox team@example.com
 ```
 
 Tools that cannot honour that choice are not exposed. Three commands answer from
@@ -66,7 +66,7 @@ refused, so an agent cannot reach a mailbox merely because the signed-in user
 can:
 
 ```bash
-olk mcp --allow-mailbox team@example.com,support@example.com
+mog mcp --allow-mailbox team@example.com,support@example.com
 ```
 
 Only tools whose command honours `--mailbox` accept the argument, and the

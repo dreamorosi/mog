@@ -20,7 +20,7 @@ send_and_verify() {
     return 0
   fi
 
-  olk_as "${SEND_ACCOUNT}" "${mailbox}" mail send \
+  mog_as "${SEND_ACCOUNT}" "${mailbox}" mail send \
     -t "${RECIPIENT}" -s "${marker}" \
     -b "Smoke test for delegated send. Run ${RUN_ID}. Safe to delete."
   fact "send.${label}.exit" "${RUN_STATUS}"
@@ -67,7 +67,7 @@ send_and_verify "${SHARED_MAILBOX}" "primary"
 
 # The control mailbox has an independently granted delegation. Running both is
 # the only way to notice that one is Send As and the other Send on Behalf Of,
-# since olk prints the same From line for either.
+# since mog prints the same From line for either.
 if [[ -n "${CONTROL_MAILBOX}" ]] &&
   confirm "Also run the same send against the control mailbox ${CONTROL_MAILBOX}?"; then
   send_and_verify "${CONTROL_MAILBOX}" "control"

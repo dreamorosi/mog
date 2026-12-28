@@ -33,7 +33,7 @@ go.work.sum
 
 # Local build output
 /bin/
-/olk
+/mog
 
 # GoReleaser
 dist/

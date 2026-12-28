@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Create a self-signed code-signing certificate for local olk builds.
+# Create a self-signed code-signing certificate for local mog builds.
 #
 # One-time setup for scripts/macos-dev-sign.sh. The certificate and its key go
 # into the login keychain, with codesign allowed to use the key. macOS then
 # asks once for your password to trust the certificate for code signing.
 #
-# Usage: scripts/macos-dev-cert.sh [certificate name]   (default olk-dev-signer)
+# Usage: scripts/macos-dev-cert.sh [certificate name]   (default mog-dev-signer)
 set -euo pipefail
 
-name="${1:-olk-dev-signer}"
+name="${1:-mog-dev-signer}"
 keychain="$HOME/Library/Keychains/login.keychain-db"
 
 die() {
@@ -21,7 +21,7 @@ die() {
 command -v openssl >/dev/null || die "openssl not found. Install it with: brew install openssl"
 if security find-certificate -c "$name" "$keychain" >/dev/null 2>&1; then
 	die "a certificate named '$name' already exists." \
-		"Use it with OLK_CODESIGN_IDENTITY='$name', or pass another name."
+		"Use it with MOG_CODESIGN_IDENTITY='$name', or pass another name."
 fi
 
 workdir="$(mktemp -d)"
@@ -61,4 +61,4 @@ security add-trusted-cert -r trustRoot -p codeSign -k "$keychain" "$workdir/cert
 		"Trust '$name' for code signing in Keychain Access."
 
 printf "Created '%s'. Sign development builds with:\n" "$name"
-printf "  OLK_CODESIGN_IDENTITY='%s' make build sign\n" "$name"
+printf "  MOG_CODESIGN_IDENTITY='%s' make build sign\n" "$name"

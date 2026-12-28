@@ -13,7 +13,7 @@ import (
 // and seconds ("Monday, 14 September 2026 07:45:15"), where Outlook on the
 // web writes local time without either ("14 September 2026 08:45"). The
 // recipient sees that line, so an HTML reply draft rewrites it in the zone
-// olk already uses for display. Only Graph's day-month-year rendering is
+// mog already uses for display. Only Graph's day-month-year rendering is
 // recognised; any other layout is left exactly as Graph produced it rather
 // than guessed at.
 const (

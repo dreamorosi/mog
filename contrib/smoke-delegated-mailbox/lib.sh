@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared configuration and helpers for the olk delegated-mailbox smoke test.
+# Shared configuration and helpers for the mog delegated-mailbox smoke test.
 # Sourced by every numbered stage; not runnable on its own.
 
 set -euo pipefail
@@ -12,7 +12,7 @@ REPO_DIR="$(cd "${SMOKE_DIR}/../.." && pwd)"
 # --mailbox on a send and ignores it, which turns every assertion here into a
 # false pass. The expected commit follows the checkout rather than being frozen,
 # so the guard keeps working as the repository moves.
-OLK="${OLK:-${REPO_DIR}/bin/olk}"
+MOG="${MOG:-${REPO_DIR}/bin/mog}"
 EXPECTED_COMMIT="${EXPECTED_COMMIT:-$(git -C "${REPO_DIR}" rev-parse --short HEAD 2>/dev/null || true)}"
 
 # require_env fails by name rather than falling back to somebody else's mailbox.
@@ -41,7 +41,7 @@ CONTROL_MAILBOX="${CONTROL_MAILBOX:-}"
 # and a human reading the mailbox knows at a glance what the message is.
 RUN_ID="${RUN_ID:-$(date -u +%Y%m%dT%H%M%SZ)}"
 # shellcheck disable=SC2034  # read by the sourcing stage scripts, not here.
-TAG="OLK-SMOKE-${RUN_ID}"
+TAG="MOG-SMOKE-${RUN_ID}"
 
 RESULTS_DIR="${SMOKE_DIR}/results/${RUN_ID}"
 mkdir -p "${RESULTS_DIR}"
@@ -51,7 +51,7 @@ FACTS="${RESULTS_DIR}/facts.tsv"
 
 # Guards that belong on every call. --no-input turns a prompt into a failure
 # rather than a hang; the send guards are lifted per-command, deliberately.
-OLK_COMMON=(--no-input)
+MOG_COMMON=(--no-input)
 
 log() {
   printf '%s\n' "$*" | tee -a "${LOG}"
@@ -100,23 +100,23 @@ run_private() {
   return 0
 }
 
-olk_as_private() {
+mog_as_private() {
   local account="$1" mailbox="$2"
   shift 2
   if [[ -n "${mailbox}" ]]; then
-    run_private "${OLK}" --account "${account}" --mailbox "${mailbox}" "${OLK_COMMON[@]}" "$@"
+    run_private "${MOG}" --account "${account}" --mailbox "${mailbox}" "${MOG_COMMON[@]}" "$@"
   else
-    run_private "${OLK}" --account "${account}" "${OLK_COMMON[@]}" "$@"
+    run_private "${MOG}" --account "${account}" "${MOG_COMMON[@]}" "$@"
   fi
 }
 
-olk_as() {
+mog_as() {
   local account="$1" mailbox="$2"
   shift 2
   if [[ -n "${mailbox}" ]]; then
-    run "${OLK}" --account "${account}" --mailbox "${mailbox}" "${OLK_COMMON[@]}" "$@"
+    run "${MOG}" --account "${account}" --mailbox "${mailbox}" "${MOG_COMMON[@]}" "$@"
   else
-    run "${OLK}" --account "${account}" "${OLK_COMMON[@]}" "$@"
+    run "${MOG}" --account "${account}" "${MOG_COMMON[@]}" "$@"
   fi
 }
 
@@ -153,10 +153,10 @@ find_by_subject() {
   for attempt in 1 2 3 4 5 6 7 8 9 10; do
     status=0
     if [[ -n "${mailbox}" ]]; then
-      json="$("${OLK}" --account "${account}" --mailbox "${mailbox}" --no-input \
+      json="$("${MOG}" --account "${account}" --mailbox "${mailbox}" --no-input \
         mail list --folder "${folder}" -n 25 --concise --json --results-only 2>"${err}")" || status=$?
     else
-      json="$("${OLK}" --account "${account}" --no-input \
+      json="$("${MOG}" --account "${account}" --no-input \
         mail list --folder "${folder}" -n 25 --concise --json --results-only 2>"${err}")" || status=$?
     fi
     # A listing that failed outright is not the same as a message that has not
@@ -220,15 +220,15 @@ assert_ok() {
 }
 
 require_repo_build() {
-  if [[ ! -x "${OLK}" ]]; then
-    log "FATAL: ${OLK} is missing. Build it with 'make build' in ${REPO_DIR}."
+  if [[ ! -x "${MOG}" ]]; then
+    log "FATAL: ${MOG} is missing. Build it with 'make build' in ${REPO_DIR}."
     log "       A fresh build is a new code-signing identity, so macOS will raise"
     log "       a Keychain prompt that a human has to answer with Always Allow."
     exit 1
   fi
   local version
-  version="$("${OLK}" version 2>&1)"
-  log "binary: ${OLK}"
+  version="$("${MOG}" version 2>&1)"
+  log "binary: ${MOG}"
   log "version: ${version}"
   if [[ -z "${EXPECTED_COMMIT}" ]]; then
     log "FATAL: could not read the checkout's commit, and EXPECTED_COMMIT is unset."
@@ -261,7 +261,7 @@ find_delivered() {
   fi
   log "  ... not in the Inbox; searching the whole mailbox" >&2
   status=0
-  json="$("${OLK}" --account "${account}" --no-input \
+  json="$("${MOG}" --account "${account}" --no-input \
     mail search "${query}" -n 25 --concise --json --results-only 2>/dev/null)" || status=$?
   if [[ "${status}" -ne 0 ]]; then
     return 2
@@ -282,10 +282,10 @@ count_by_subject() {
   local account="$1" mailbox="$2" folder="$3" marker="$4"
   local json status=0
   if [[ -n "${mailbox}" ]]; then
-    json="$("${OLK}" --account "${account}" --mailbox "${mailbox}" --no-input \
+    json="$("${MOG}" --account "${account}" --mailbox "${mailbox}" --no-input \
       mail list --folder "${folder}" -n 25 --concise --json --results-only 2>/dev/null)" || status=$?
   else
-    json="$("${OLK}" --account "${account}" --no-input \
+    json="$("${MOG}" --account "${account}" --no-input \
       mail list --folder "${folder}" -n 25 --concise --json --results-only 2>/dev/null)" || status=$?
   fi
   if [[ "${status}" -ne 0 ]]; then
@@ -327,10 +327,10 @@ newest_id() {
   local account="$1" mailbox="$2" folder="$3"
   local json
   if [[ -n "${mailbox}" ]]; then
-    json="$("${OLK}" --account "${account}" --mailbox "${mailbox}" --no-input \
+    json="$("${MOG}" --account "${account}" --mailbox "${mailbox}" --no-input \
       mail list --folder "${folder}" -n 1 --concise --json --results-only 2>/dev/null || true)"
   else
-    json="$("${OLK}" --account "${account}" --no-input \
+    json="$("${MOG}" --account "${account}" --no-input \
       mail list --folder "${folder}" -n 1 --concise --json --results-only 2>/dev/null || true)"
   fi
   printf '%s' "${json}" | jq -r 'if type=="array" then (first | .id // "") else "" end' 2>/dev/null || true

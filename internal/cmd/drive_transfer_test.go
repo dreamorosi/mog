@@ -194,7 +194,7 @@ func TestRunContextTransferContext(t *testing.T) {
 func TestTimeoutExplicitDetection(t *testing.T) {
 	noEnv := func(string) string { return "" }
 	withEnv := func(k string) string {
-		if k == "OLK_TIMEOUT" {
+		if k == "MOG_TIMEOUT" {
 			return "30"
 		}
 		return ""

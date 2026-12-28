@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 const (
@@ -40,7 +40,7 @@ var chunkRetryBaseDelay = time.Second
 type DriveUploadCmd struct {
 	LocalPath  string `arg:"" help:"Local file path" type:"existingfile"`
 	RemotePath string `arg:"" help:"Remote path (e.g. /Documents/report.pdf)"`
-	DriveID    string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID    string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 	Replace    bool   `help:"Replace existing file" default:"false"`
 }
 

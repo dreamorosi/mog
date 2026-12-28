@@ -9,7 +9,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 type blockingPromptStore struct {
@@ -31,8 +31,8 @@ func (*blockingPromptStore) Delete(string) error      { return nil }
 func (*blockingPromptStore) Keys() ([]string, error)  { return nil, nil }
 
 func TestMCPSharedStoreUsesServerCancellation(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
-	t.Setenv("OLK_ACCOUNT", "alice@example.com")
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_ACCOUNT", "alice@example.com")
 	serverCtx, stop := context.WithCancel(context.Background())
 	defer stop()
 	var store *blockingPromptStore

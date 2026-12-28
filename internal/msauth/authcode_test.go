@@ -370,7 +370,7 @@ func simulateRedirect(t *testing.T, extra url.Values) func(string) error {
 }
 
 func TestLoginAuthCodeEndToEnd(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	startFakeIdP(t, `{"access_token":"at","refresh_token":"rt","expires_in":3600,"token_type":"Bearer"}`)
 	overrideBrowser(t, simulateRedirect(t, url.Values{"code": {"fake-code"}}))
 
@@ -387,7 +387,7 @@ func TestLoginAuthCodeEndToEnd(t *testing.T) {
 		t.Errorf("unexpected account info: %+v", info)
 	}
 
-	raw, err := store.Get("olk:token:user@example.com")
+	raw, err := store.Get("mog:token:user@example.com")
 	if err != nil {
 		t.Fatalf("token not stored: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestLoginAuthCodeEndToEnd(t *testing.T) {
 }
 
 func TestLoginAuthCodeAccessDenied(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	startFakeIdP(t, `{}`)
 	overrideBrowser(t, simulateRedirect(t, url.Values{
 		"error":             {"access_denied"},
@@ -427,7 +427,7 @@ func TestLoginAuthCodeAccessDenied(t *testing.T) {
 }
 
 func TestLoginAuthCodeTimeout(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	startFakeIdP(t, `{}`)
 	overrideBrowser(t, func(string) error { return nil }) // browser never redirects
 
@@ -444,7 +444,7 @@ func TestLoginAuthCodeTimeout(t *testing.T) {
 }
 
 func TestLoginAuthCodeNoRefreshToken(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	startFakeIdP(t, `{"access_token":"at","expires_in":3600,"token_type":"Bearer"}`)
 	overrideBrowser(t, simulateRedirect(t, url.Values{"code": {"fake-code"}}))
 

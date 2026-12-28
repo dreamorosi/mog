@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/msauth"
+	"github.com/dreamorosi/mog/internal/msauth"
 )
 
 func TestExplainLoginTimeout(t *testing.T) {

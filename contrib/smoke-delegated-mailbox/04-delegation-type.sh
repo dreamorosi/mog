@@ -2,11 +2,11 @@
 # Stage 4 — decide, for each mailbox, whether the send used Send As or Send on
 # Behalf Of.
 #
-# olk cannot answer this on its own. Both delegations put the shared mailbox in
+# mog cannot answer this on its own. Both delegations put the shared mailbox in
 # the message's `from` property; the only thing that separates them is `sender`,
 # which carries the delegate under Send on Behalf Of and the mailbox itself
 # under Send As. `sender` is already accepted in the CLI's $select allowlist but
-# is never read into MailMessage or printed, so every olk output looks identical
+# is never read into MailMessage or printed, so every mog output looks identical
 # either way. This stage therefore prints what a human has to look at, and
 # records the answer they come back with.
 

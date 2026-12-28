@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/config"
-	"github.com/rlrghb/olkcli/internal/msauth"
+	"github.com/dreamorosi/mog/internal/config"
+	"github.com/dreamorosi/mog/internal/msauth"
 )
 
 type memSecretsStore struct {
@@ -64,7 +64,7 @@ func TestBuildMCPServerSharesCacheAcrossBindings(t *testing.T) {
 
 func TestRunContextWithMCPCacheReusesStoreConfigAndClient(t *testing.T) {
 	cfgDir := t.TempDir()
-	t.Setenv("OLK_CONFIG_DIR", cfgDir)
+	t.Setenv("MOG_CONFIG_DIR", cfgDir)
 
 	const email = "user@example.com"
 	cfgData, err := json.Marshal(&config.Config{
@@ -144,7 +144,7 @@ func writeTestConfig(t *testing.T, defaultAccount string) {
 }
 
 func TestRunContextWithMCPCacheObservesConfigCreatedAfterEmpty(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	const email = "alice@example.com"
 	memStore := &memSecretsStore{data: map[string]string{}}
@@ -163,7 +163,7 @@ func TestRunContextWithMCPCacheObservesConfigCreatedAfterEmpty(t *testing.T) {
 		t.Fatal("expected GraphClient to fail when config does not exist yet")
 	}
 
-	// Simulate `olk auth login` creating config.json after the server started.
+	// Simulate `mog auth login` creating config.json after the server started.
 	writeTestConfig(t, email)
 
 	r2 := &RunContext{Ctx: context.Background(), Flags: &RootFlags{}, cache: cache}
@@ -177,7 +177,7 @@ func TestRunContextWithMCPCacheObservesConfigCreatedAfterEmpty(t *testing.T) {
 }
 
 func TestRunContextWithMCPCacheRekeysClientOnDefaultAccountChange(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	const alice = "alice@example.com"
 	const bob = "bob-updated@example.com"
@@ -239,7 +239,7 @@ func TestRunContextWithMCPCacheRekeysClientOnDefaultAccountChange(t *testing.T) 
 }
 
 func TestRunContextWithMCPCacheDetectsSameSizeSameTimestampConfigReplacement(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 
 	const alice = "alice@example.com"
 	const bobby = "bobby@example.com" // exact same byte length as alice

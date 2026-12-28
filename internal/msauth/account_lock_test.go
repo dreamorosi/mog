@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 // lockedStore is a secrets.Store safe for the concurrent use these tests make.
@@ -63,7 +63,7 @@ func isolateLocks(t *testing.T) {
 
 func TestAccountLockExcludesAndTimesOut(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	prev := lockWait
 	lockWait = 200 * time.Millisecond
 	t.Cleanup(func() { lockWait = prev })
@@ -72,7 +72,7 @@ func TestAccountLockExcludesAndTimesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := lockAccount(context.Background(), "A@example.com"); err == nil || !strings.Contains(err.Error(), "another olk process") {
+	if _, err := lockAccount(context.Background(), "A@example.com"); err == nil || !strings.Contains(err.Error(), "another mog process") {
 		t.Errorf("second lock on the same account = %v, want a wait that times out", err)
 	}
 	other, err := lockAccount(context.Background(), "b@example.com")
@@ -93,7 +93,7 @@ func TestAccountLockExcludesAndTimesOut(t *testing.T) {
 // after the sign-out deleted it.
 func TestLogoutDuringRefreshStaysLoggedOut(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	const email = "user@example.com"
 	refreshing := make(chan struct{})
 	finish := make(chan struct{})
@@ -152,13 +152,13 @@ func TestAccountLockIgnoresConfigDir(t *testing.T) {
 	lockWait = 100 * time.Millisecond
 	t.Cleanup(func() { lockWait = prev })
 
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	unlock, err := lockAccount(context.Background(), "a@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	if _, err := lockAccount(context.Background(), "a@example.com"); err == nil {
 		t.Error("a second config directory got its own lock on the same account")
 	}
@@ -168,7 +168,7 @@ func TestAccountLockIgnoresConfigDir(t *testing.T) {
 // finish and then remove the refreshed token so it cannot be restored.
 func TestCleanOrphanedTokenDuringRefreshStaysRemoved(t *testing.T) {
 	isolateLocks(t)
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
 	const email = "user@example.com"
 	refreshing := make(chan struct{})
 	finish := make(chan struct{})

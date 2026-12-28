@@ -15,7 +15,7 @@ var (
 )
 
 // lockConfig serializes config writes across goroutines in this process and
-// across separate olk processes sharing the same ConfigDir.
+// across separate mog processes sharing the same ConfigDir.
 func lockConfig() (func(), error) {
 	inProcessSaveMu.Lock()
 

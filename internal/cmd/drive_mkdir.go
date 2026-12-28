@@ -5,13 +5,13 @@ import (
 	"path"
 	"strings"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveMkdirCmd creates a folder.
 type DriveMkdirCmd struct {
 	Path    string `arg:"" help:"Folder path to create (e.g. /Documents/NewFolder)"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveMkdirCmd) Run(ctx *RunContext) error {

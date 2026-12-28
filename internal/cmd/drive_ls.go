@@ -3,7 +3,7 @@ package cmd
 // DriveLsCmd lists folder contents.
 type DriveLsCmd struct {
 	Path    string `arg:"" optional:"" help:"Folder path (default: root)" default:"/"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 	Top     int32  `help:"Number of items to return" default:"50" short:"n"`
 }
 

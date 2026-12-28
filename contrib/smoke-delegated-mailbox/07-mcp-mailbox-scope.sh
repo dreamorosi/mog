@@ -31,7 +31,7 @@ mcp_call() {
       '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
       "${body}"
     sleep "${MCP_SETTLE:-5}"
-  } | "${OLK}" --account "${SEND_ACCOUNT}" --no-input mcp "$@" 2>/dev/null || true
+  } | "${MOG}" --account "${SEND_ACCOUNT}" --no-input mcp "$@" 2>/dev/null || true
 }
 
 # assert_tools_listed catches the failure mode above: every probe in this stage

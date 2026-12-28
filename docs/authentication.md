@@ -5,7 +5,7 @@
 The default device-code flow supports Outlook.com, Hotmail, and Live accounts:
 
 ```bash
-olk auth login
+mog auth login
 ```
 
 ## Enterprise accounts
@@ -14,7 +14,7 @@ Use `--enterprise` to request enterprise-only scopes for features such as
 out-of-office, inbox rules, and directory search:
 
 ```bash
-olk auth login --enterprise
+mog auth login --enterprise
 ```
 
 For tenant-specific browser setup, see [enterprise setup](enterprise-setup.md).
@@ -24,7 +24,7 @@ For tenant-specific browser setup, see [enterprise setup](enterprise-setup.md).
 Use authorization-code + PKCE when Conditional Access blocks device code:
 
 ```bash
-olk auth login --browser
+mog auth login --browser
 ```
 
 The flow uses a loopback redirect, validates a CSRF state value, and never
@@ -33,10 +33,10 @@ prints tokens or provider response text in the callback page.
 ## Accounts and scopes
 
 ```bash
-olk auth accounts
-olk auth status
-olk auth login --scope Mail.Read.Shared --scope Calendars.Read.Shared
-olk --account person@example.com mail list
+mog auth accounts
+mog auth status
+mog auth login --scope Mail.Read.Shared --scope Calendars.Read.Shared
+mog --account person@example.com mail list
 ```
 
 Delegated mailbox reads use `--mailbox EMAIL` and require the matching `.Shared`
@@ -89,7 +89,7 @@ Contact writes need `Contacts.ReadWrite.Shared` plus access to the contacts
 folder. To Do, inbox rules, categories and automatic replies are sent to the
 named mailbox as well, but Microsoft documents no shared-mailbox access for
 them: `Tasks.ReadWrite.Shared` exists with no Graph method published under it,
-and mailbox settings have no shared scope at all. Graph may refuse those; `olk`
+and mailbox settings have no shared scope at all. Graph may refuse those; `mog`
 reports the refusal and never falls back to your own mailbox.
 
 `people search`, `calendar availability` and `calendar find-times` do not read
@@ -100,10 +100,10 @@ reports the refusal and never falls back to your own mailbox.
 Tokens are stored in the macOS Keychain. After installing a freshly built or
 upgraded binary, macOS may ask for Keychain access. Select **Always Allow**.
 
-A binary built with `make build` uses the `olk-dev` namespace: its own config
-directory and its own Keychain items, so it needs its own `olk auth login` and
-never reads or rewrites the tokens of an installed `olk`. `olk version` names
-the namespace of a non-release build. Setting `OLK_CONFIG_DIR` to the same
+A binary built with `make build` uses the `mog-dev` namespace: its own config
+directory and its own Keychain items, so it needs its own `mog auth login` and
+never reads or rewrites the tokens of an installed `mog`. `mog version` names
+the namespace of a non-release build. Setting `MOG_CONFIG_DIR` to the same
 directory for both builds shares the config and any file-backend tokens.
 
 ## Token storage
@@ -113,12 +113,12 @@ timestamp) are stored in the OS credential manager so CLI commands and the MCP
 server do not refresh over the network on every invocation.
 
 Any local user or process that can read your OS keyring entry—or decrypt the
-file-backend store with `OLK_KEYRING_PASSWORD`—can use the persisted access
+file-backend store with `MOG_KEYRING_PASSWORD`—can use the persisted access
 token against Microsoft Graph until it expires (~60–90 minutes), even if the
-refresh token is revoked in Entra ID. Running `olk auth logout` deletes the
+refresh token is revoked in Entra ID. Running `mog auth logout` deletes the
 keyring entry and invalidates cached credentials in running MCP servers, though
 an already-issued access token remains valid at Microsoft Graph until expiry.
-Headless file-backend environments must set `OLK_KEYRING_PASSWORD` and protect
+Headless file-backend environments must set `MOG_KEYRING_PASSWORD` and protect
 the config directory (`0700` directory, `0600` files).
 
 ### Concurrent processes on Linux
@@ -126,11 +126,11 @@ the config directory (`0700` directory, `0600` files).
 Credential reads, refreshes and writes use a per-account file lock. On Linux,
 the lock directory follows `XDG_CACHE_HOME` (or defaults to `$HOME/.cache`).
 Processes that share an OS credential-store entry must use the same cache
-directory, even when they use different `OLK_CONFIG_DIR` values.
+directory, even when they use different `MOG_CONFIG_DIR` values.
 
 If, for example, an MCP server and a CLI command use different cache directories,
 they take separate locks. Overlapping refreshes can overwrite stored tokens and
-cause authentication failures; a refresh overlapping `olk auth logout` can
+cause authentication failures; a refresh overlapping `mog auth logout` can
 restore credentials after logout deletes them. Keep the cache environment
 consistent across processes. If that is not possible, stop other processes
 using the account before signing out and avoid concurrent credential operations.

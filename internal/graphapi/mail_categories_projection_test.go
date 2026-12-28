@@ -31,7 +31,7 @@ func TestMessageDetailReadsPreserveSelectedCategories(t *testing.T) {
 					const messageID = "categorized-message"
 					want := []string{}
 					if categorized {
-						want = []string{"Olkcli category test"}
+						want = []string{"Mog category test"}
 					}
 					client := testGraphClient(t, func(req *http.Request) *http.Response {
 						message := func(endpoint *url.URL) map[string]any {

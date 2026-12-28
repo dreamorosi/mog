@@ -7,7 +7,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 const (
@@ -21,12 +21,12 @@ const (
 type DriveDownloadCmd struct {
 	ID      string `arg:"" help:"Item ID"`
 	Output  string `help:"Output directory" short:"o" default:"." type:"path"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveDownloadCmd) Run(ctx *RunContext) error {
 	if looksLikePath(c.ID) {
-		return fmt.Errorf("argument looks like a path; use 'olk drive ls %s' to find item IDs", c.ID)
+		return fmt.Errorf("argument looks like a path; use 'mog drive ls %s' to find item IDs", c.ID)
 	}
 
 	driveID, err := resolveDriveID(ctx, c.DriveID)

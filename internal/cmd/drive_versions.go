@@ -3,18 +3,18 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/rlrghb/olkcli/internal/outfmt"
+	"github.com/dreamorosi/mog/internal/outfmt"
 )
 
 // DriveVersionsCmd lists version history for a file.
 type DriveVersionsCmd struct {
 	ID      string `arg:"" help:"Item ID"`
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveVersionsCmd) Run(ctx *RunContext) error {
 	if looksLikePath(c.ID) {
-		return fmt.Errorf("argument looks like a path; use 'olk drive ls %s' to find item IDs", c.ID)
+		return fmt.Errorf("argument looks like a path; use 'mog drive ls %s' to find item IDs", c.ID)
 	}
 
 	driveID, err := resolveDriveID(ctx, c.DriveID)

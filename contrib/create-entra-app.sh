@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Creates the "olk CLI" Entra app registration + service principal, adds the
+# Creates the "mog CLI" Entra app registration + service principal, adds the
 # delegated Graph permissions, grants admin consent, and (optionally) requires
 # and performs group assignment. See docs/enterprise-setup.md for the walkthrough.
 #
@@ -9,8 +9,8 @@ set -euo pipefail
 #   TENANT_ID=<tenant-guid> ./contrib/create-entra-app.sh
 #
 # Optional environment overrides:
-#   APP_NAME         display name             (default: "olk CLI")
-#   SCOPES           space-separated scopes   (default: full olk --enterprise set)
+#   APP_NAME         display name             (default: "mog CLI")
+#   SCOPES           space-separated scopes   (default: full mog --enterprise set)
 #   GROUP_OBJECT_ID  group object ID to assign
 #   ASSIGN_USERS     space-separated user UPNs (or object IDs) to assign
 #   ALLOW_ALL_TENANT_USERS=1 to intentionally allow any tenant user to sign in
@@ -27,7 +27,7 @@ set -euo pipefail
 # create applications; admin consent additionally needs Global Administrator.
 
 TENANT_ID="${TENANT_ID:?Set TENANT_ID=<your directory (tenant) ID>}"
-APP_NAME="${APP_NAME:-olk CLI}"
+APP_NAME="${APP_NAME:-mog CLI}"
 SCOPES="${SCOPES:-offline_access User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite Tasks.ReadWrite Files.ReadWrite People.Read User.ReadBasic.All MailboxSettings.ReadWrite}"
 GRAPH_SP="00000003-0000-0000-c000-000000000000"
 
@@ -125,4 +125,4 @@ echo "==> Done. Verify consent:"
 echo "    az ad app permission list-grants --id $APP_ID --show-resource-name -o table"
 echo
 echo "==> Log in with:"
-echo "    olk auth login --browser --enterprise --client-id $APP_ID --tenant-id $TENANT_ID"
+echo "    mog auth login --browser --enterprise --client-id $APP_ID --tenant-id $TENANT_ID"

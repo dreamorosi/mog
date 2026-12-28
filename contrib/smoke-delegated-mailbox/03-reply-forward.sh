@@ -24,7 +24,7 @@ if ! confirm "Send a seed message from ${RECIPIENT} to ${SHARED_MAILBOX}, cc ${S
   log "Nothing to reply to. Stopping."
   exit 0
 fi
-olk_as "${RECIPIENT}" "" mail send \
+mog_as "${RECIPIENT}" "" mail send \
   -t "${SHARED_MAILBOX}" --cc "${SEND_ACCOUNT}" -s "${SEED_MARKER}" \
   -b "Seed message for the delegated reply and forward smoke test. Run ${RUN_ID}."
 assert_ok "seed.send"
@@ -42,7 +42,7 @@ fact "seed.conversationId" "${SEED_CONV:0:40}..."
 
 section "Reply as the mailbox"
 if confirm "Reply as ${SHARED_MAILBOX} to the seed?"; then
-  olk_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${SEED_ID}" \
+  mog_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${SEED_ID}" \
     -b "Delegated reply. Run ${RUN_ID}."
   fact "reply.exit" "${RUN_STATUS}"
   fact "reply.output" "$(printf '%s' "${RUN_OUTPUT}" | head -2 | tr '\n' ' ')"
@@ -82,7 +82,7 @@ section "Reply-all as the mailbox"
 # works for one is not evidence for the other. What distinguishes it here is the
 # recipient list: it should reach the cc'd address as well as the sender.
 if confirm "Reply-all as ${SHARED_MAILBOX} to the seed (reaches ${RECIPIENT} and ${SEND_ACCOUNT})?"; then
-  olk_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${SEED_ID}" --reply-all \
+  mog_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${SEED_ID}" --reply-all \
     -b "Delegated reply-all. Run ${RUN_ID}."
   fact "replyall.exit" "${RUN_STATUS}"
   fact "replyall.output" "$(printf '%s' "${RUN_OUTPUT}" | head -2 | tr '\n' ' ')"
@@ -110,7 +110,7 @@ fi
 
 section "Forward as the mailbox"
 if confirm "Forward the seed from ${SHARED_MAILBOX} to ${RECIPIENT}?"; then
-  olk_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail forward "${SEED_ID}" \
+  mog_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail forward "${SEED_ID}" \
     -t "${RECIPIENT}" -c "Delegated forward. Run ${RUN_ID}."
   fact "forward.exit" "${RUN_STATUS}"
   fact "forward.output" "$(printf '%s' "${RUN_OUTPUT}" | head -2 | tr '\n' ' ')"
@@ -134,15 +134,15 @@ section "Negative case — an id from the wrong mailbox"
 # returns before it reaches Graph in dry-run mode, so the check would pass
 # whether or not the id resolved. It therefore runs for real, and is gated: if
 # the id does resolve, a reply goes to whoever sent the caller that message.
-if confirm "Run the id-scoping check for real? It sends nothing if the id is correctly rejected, and one reply if olk has the bug."; then
-  olk_as "${SEND_ACCOUNT}" "" mail list -n 1 --concise --json --results-only >/dev/null
+if confirm "Run the id-scoping check for real? It sends nothing if the id is correctly rejected, and one reply if mog has the bug."; then
+  mog_as "${SEND_ACCOUNT}" "" mail list -n 1 --concise --json --results-only >/dev/null
   OWN_ID="$(printf '%s' "${RUN_OUTPUT}" | jq -r 'if type=="array" then (first | .id // empty) else empty end')"
   if [[ -n "${OWN_ID}" ]]; then
     # A reply carries the original's subject, so the probe cannot be recognised
     # by one. Note what sits at the top of Sent Items before it runs instead, so
     # that a timeout can still be settled by looking at what changed.
     SENT_TOP_BEFORE="$(newest_id "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" SentItems)"
-    olk_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${OWN_ID}" \
+    mog_as "${SEND_ACCOUNT}" "${SHARED_MAILBOX}" mail reply "${OWN_ID}" \
       -b "Smoke test ${RUN_ID}: this should never have been sent. Please ignore."
     if [[ "${RUN_STATUS}" -eq 0 ]]; then
       fact "wrong_mailbox_id" "ACCEPTED — an own-mailbox id resolved against ${SHARED_MAILBOX}"

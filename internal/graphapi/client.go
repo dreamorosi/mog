@@ -47,8 +47,8 @@ func (c *Client) SetImmutableIDs(enabled bool) {
 // ErrNoWrite and ErrNoSend are returned by mutating methods when the
 // corresponding guard is active.
 var (
-	ErrNoWrite = errors.New("refused: writes are disabled (--no-write / OLK_NO_WRITE)")
-	ErrNoSend  = errors.New("refused: sending is disabled (--no-send / OLK_NO_SEND)")
+	ErrNoWrite = errors.New("refused: writes are disabled (--no-write / MOG_NO_WRITE)")
+	ErrNoSend  = errors.New("refused: sending is disabled (--no-send / MOG_NO_SEND)")
 )
 
 var errNilResponse = errors.New("graph returned no response")

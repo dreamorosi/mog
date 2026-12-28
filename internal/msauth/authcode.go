@@ -24,13 +24,13 @@ import (
 // server-provided strings are ever interpolated — detailed errors travel only
 // through the returned Go error — so there is no injection surface here.
 const (
-	callbackSuccessHTML = `<!DOCTYPE html><html><head><title>olk</title></head><body>
+	callbackSuccessHTML = `<!DOCTYPE html><html><head><title>mog</title></head><body>
 <h2>Sign-in complete</h2><p>You can close this window and return to the terminal.</p>
 </body></html>`
-	callbackErrorHTML = `<!DOCTYPE html><html><head><title>olk</title></head><body>
+	callbackErrorHTML = `<!DOCTYPE html><html><head><title>mog</title></head><body>
 <h2>Sign-in failed</h2><p>Return to the terminal for details.</p>
 </body></html>`
-	callbackDoneHTML = `<!DOCTYPE html><html><head><title>olk</title></head><body>
+	callbackDoneHTML = `<!DOCTYPE html><html><head><title>mog</title></head><body>
 <h2>Login already completed</h2><p>You can close this window.</p>
 </body></html>`
 )

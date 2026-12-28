@@ -2,7 +2,7 @@ package cmd
 
 // DriveSharedCmd lists files shared with the current user.
 type DriveSharedCmd struct {
-	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"OLK_DRIVE_ID"`
+	DriveID string `help:"Drive ID (default: primary drive)" name:"drive-id" env:"MOG_DRIVE_ID"`
 }
 
 func (c *DriveSharedCmd) Run(ctx *RunContext) error {

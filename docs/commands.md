@@ -1,6 +1,6 @@
 # Command reference
 
-All commands accept the global flags shown below. Run `olk <command> --help`
+All commands accept the global flags shown below. Run `mog <command> --help`
 for the exact generated schema.
 
 ## Global flags
@@ -23,49 +23,49 @@ can create duplicate mail.
 ## Authentication and profile
 
 ```bash
-olk auth login [--enterprise] [--browser] [--scope SCOPE]
-olk auth logout [EMAIL]
-olk auth status
-olk auth accounts
-olk whoami
+mog auth login [--enterprise] [--browser] [--scope SCOPE]
+mog auth logout [EMAIL]
+mog auth status
+mog auth accounts
+mog whoami
 ```
 
 ## Mail
 
 ```bash
-olk mail list [-n N] [--folder ID_OR_PATH] [--from EMAIL] [--unread] [--focused|--other]
-olk mail get <ID> [--format full|text|html]
-olk mail get <ID> --format eml [--out FILE]
-olk mail search <KQL>
-olk mail batch <ID> [--id ID ...]
-olk mail thread <CONVERSATION_ID>
-olk mail delta [--token TOKEN]
-olk mail send --to EMAIL --subject SUBJECT --body BODY [--html]
-olk mail reply <ID> --body BODY [--reply-all] [--html] [--draft] [--cc EMAIL ...] [--bcc EMAIL ...] [--inline CID=PATH ...]
-olk mail reply <ID> --body "Thanks" --draft
-olk mail reply <ID> --body '<p>Thanks</p>' --html --draft
-olk mail reply <ID> --body '<p>Thanks all</p>' --reply-all --html --draft
-olk mail reply <ID> --body '<p><img src="cid:steps"></p>' --html --draft --inline steps=steps.png
-olk mail forward <ID> --to EMAIL [--cc EMAIL] [--bcc EMAIL] [--comment COMMENT] [--html] [--draft]
-olk mail mark <ID> read|unread
-olk mail move <ID> ID_OR_PATH [--mailbox EMAIL]
-olk mail delete <ID> --force [--mailbox EMAIL]
-olk mail attachments <ID> [--save] [--out DIR] [--attachment-id ID]
-olk mail folders list                       # traverses visible child folders
-olk mail folders create --name NAME [--parent ID_OR_PATH] [--mailbox EMAIL]
-olk mail folders rename ID_OR_PATH --name NAME [--mailbox EMAIL]
-olk mail folders delete ID_OR_PATH --force [--mailbox EMAIL]
-olk mail drafts list|create|send|delete|attach|update
-olk mail drafts create --to EMAIL --subject SUBJECT --body '<img src="cid:logo">' --html --inline logo=logo.png
-olk mail flag <ID> flagged|complete|notFlagged
-olk mail categorize <ID> --categories NAME [-c NAME ...]
-olk mail importance <ID> low|normal|high
-olk mail ooo get|set|off
-olk mail rules list|create|delete
+mog mail list [-n N] [--folder ID_OR_PATH] [--from EMAIL] [--unread] [--focused|--other]
+mog mail get <ID> [--format full|text|html]
+mog mail get <ID> --format eml [--out FILE]
+mog mail search <KQL>
+mog mail batch <ID> [--id ID ...]
+mog mail thread <CONVERSATION_ID>
+mog mail delta [--token TOKEN]
+mog mail send --to EMAIL --subject SUBJECT --body BODY [--html]
+mog mail reply <ID> --body BODY [--reply-all] [--html] [--draft] [--cc EMAIL ...] [--bcc EMAIL ...] [--inline CID=PATH ...]
+mog mail reply <ID> --body "Thanks" --draft
+mog mail reply <ID> --body '<p>Thanks</p>' --html --draft
+mog mail reply <ID> --body '<p>Thanks all</p>' --reply-all --html --draft
+mog mail reply <ID> --body '<p><img src="cid:steps"></p>' --html --draft --inline steps=steps.png
+mog mail forward <ID> --to EMAIL [--cc EMAIL] [--bcc EMAIL] [--comment COMMENT] [--html] [--draft]
+mog mail mark <ID> read|unread
+mog mail move <ID> ID_OR_PATH [--mailbox EMAIL]
+mog mail delete <ID> --force [--mailbox EMAIL]
+mog mail attachments <ID> [--save] [--out DIR] [--attachment-id ID]
+mog mail folders list                       # traverses visible child folders
+mog mail folders create --name NAME [--parent ID_OR_PATH] [--mailbox EMAIL]
+mog mail folders rename ID_OR_PATH --name NAME [--mailbox EMAIL]
+mog mail folders delete ID_OR_PATH --force [--mailbox EMAIL]
+mog mail drafts list|create|send|delete|attach|update
+mog mail drafts create --to EMAIL --subject SUBJECT --body '<img src="cid:logo">' --html --inline logo=logo.png
+mog mail flag <ID> flagged|complete|notFlagged
+mog mail categorize <ID> --categories NAME [-c NAME ...]
+mog mail importance <ID> low|normal|high
+mog mail ooo get|set|off
+mog mail rules list|create|delete
 ```
 
-`mail list` defaults to the Inbox when `--folder` is omitted. The `olk inbox`
-and `olk ls` shortcuts use the same default; pass `--folder` to list another
+`mail list` defaults to the Inbox when `--folder` is omitted. The `mog inbox`
+and `mog ls` shortcuts use the same default; pass `--folder` to list another
 folder.
 
 `mail folders create`, `rename` and `delete` act in the `--mailbox` mailbox when
@@ -73,9 +73,9 @@ one is given, which needs `Mail.ReadWrite.Shared` and Full Access there. Create
 makes a top-level folder unless `--parent` names the containing folder:
 
 ```bash
-olk mail folders create --mailbox shared@example.com --name "11 Nov" --parent "Inbox/2026"
-olk mail folders rename "Inbox/2026/11 Nov" --name "11 November" --mailbox shared@example.com
-olk mail folders delete "Inbox/2026/11 November" --force --mailbox shared@example.com
+mog mail folders create --mailbox shared@example.com --name "11 Nov" --parent "Inbox/2026"
+mog mail folders rename "Inbox/2026/11 Nov" --name "11 November" --mailbox shared@example.com
+mog mail folders delete "Inbox/2026/11 November" --force --mailbox shared@example.com
 ```
 
 `--parent` and the folder argument of rename and delete take a folder ID, a
@@ -94,8 +94,8 @@ shown with it above: `mail mark`, `flag`, `categorize`, `importance`, `rules`,
 all of `todo`. Each sends every request to that mailbox, and a dry run names it.
 `people search`, `calendar availability` and `calendar find-times` are the
 exceptions; they ask on behalf of the signed-in user. Earlier releases ignored
-the flag for most of these commands, so if `OLK_MAILBOX` is exported in your
-shell, commands such as `olk todo list` or `olk calendar create` that used to
+the flag for most of these commands, so if `MOG_MAILBOX` is exported in your
+shell, commands such as `mog todo list` or `mog calendar create` that used to
 act on your own mailbox now act on that one. Unset it, or pass `--mailbox ""`,
 to work in your own mailbox. See
 [authentication](authentication.md) for the scope each family needs, and for the
@@ -104,16 +104,16 @@ families Microsoft does not document for another mailbox.
 `--dry-run` previews every write in these families and sends no write request.
 Earlier releases ignored it for `mail mark`, `mail rules delete`, `mail ooo off`,
 `calendar update`, `calendar delete`, `calendar respond`, `contacts update` and
-`contacts delete`, and performed the write. `olk version --json` lists
+`contacts delete`, and performed the write. `mog version --json` lists
 `mailbox.dry-run-all-writes-v1` when the installed build previews all of them.
 
 To edit an existing draft without sending it:
 
 ```bash
-olk mail drafts attach <DRAFT_ID> report.pdf --mailbox shared@example.com --json
-olk mail drafts update <DRAFT_ID> --cc colleague@example.com --mailbox shared@example.com --json
-olk mail drafts update <DRAFT_ID> --bcc= --dry-run --json
-olk mail drafts update <DRAFT_ID> --subject "Corrected subject" --mailbox shared@example.com --json
+mog mail drafts attach <DRAFT_ID> report.pdf --mailbox shared@example.com --json
+mog mail drafts update <DRAFT_ID> --cc colleague@example.com --mailbox shared@example.com --json
+mog mail drafts update <DRAFT_ID> --bcc= --dry-run --json
+mog mail drafts update <DRAFT_ID> --subject "Corrected subject" --mailbox shared@example.com --json
 ```
 
 `attach` uploads one regular file under 3 MB. `update` replaces only the supplied
@@ -138,10 +138,10 @@ not-found error that reads like a missing send permission.
 
 `mail reply --draft` creates a true threaded Outlook reply or reply-all draft,
 including Outlook's quoted history, and returns its draft ID and subject. For
-HTML drafts, `olk` inserts the supplied HTML ahead of that generated history
+HTML drafts, `mog` inserts the supplied HTML ahead of that generated history
 instead of replacing it. Graph writes the quoted `Sent:` line in UTC with a
 weekday and seconds; HTML drafts rewrite it in the display time zone (`--tz`,
-`OLK_TIMEZONE`, config, or the local zone) in Outlook on the web's
+`MOG_TIMEZONE`, config, or the local zone) in Outlook on the web's
 `14 September 2026 08:45` layout. That costs one extra read of the original
 message's `sentDateTime`. A `Sent:` line in any other layout is left as Graph
 wrote it. It does not send; without `--draft`, replies retain their
@@ -152,7 +152,7 @@ CC.
 
 A plain (non-`--html`) reply or forward comment keeps its line breaks. Graph
 interprets comments as HTML even when the original message is plain text, so
-`olk` escapes the text and writes each line as a `<div>`, each blank line as
+`mog` escapes the text and writes each line as a `<div>`, each blank line as
 `<div><br></div>`, and leading or repeated spaces as `&nbsp;`. This preserves
 literal angle brackets and indentation without an extra read of the original.
 
@@ -185,41 +185,41 @@ a OneDrive or SharePoint file cannot be downloaded. With `--save`, an
 attachment that fails is reported on stderr, the rest are still saved, and the
 command exits non-zero. With `--json` or `--wrap-untrusted`, `--save` instead
 prints one JSON result per attachment (`id`, `name`, and `path` or `error`) and
-still exits non-zero after a failure. Under `--wrap-untrusted`, which `olk mcp`
+still exits non-zero after a failure. Under `--wrap-untrusted`, which `mog mcp`
 always sets, the sender-chosen name, path and error are marked as untrusted.
 
 `mail get --format eml` writes the whole message as RFC 5322 MIME, unaltered,
 to stdout or to `--out FILE`, which is never overwritten. Under
-`--wrap-untrusted` (and so under `olk mcp`) or `--json` it requires `--out`,
+`--wrap-untrusted` (and so under `mog mcp`) or `--json` it requires `--out`,
 because raw MIME cannot carry the markers; with `--json` it prints the message
 `id` and the saved `path`.
 
 ## Calendar
 
 ```bash
-olk calendar events [-d DAYS] [--after DATE] [--before DATE] [--calendar ID]
+mog calendar events [-d DAYS] [--after DATE] [--before DATE] [--calendar ID]
   [--body-format text|html]
-olk calendar view [-d DAYS] [--after DATE] [--before DATE] [--calendar ID]
+mog calendar view [-d DAYS] [--after DATE] [--before DATE] [--calendar ID]
   [--body-format text|html]
-olk calendar get <ID> [--body-format text|html]
-olk calendar delta [--token TOKEN]
-olk calendar create --subject SUBJECT --start TIME --end TIME
+mog calendar get <ID> [--body-format text|html]
+mog calendar delta [--token TOKEN]
+mog calendar create --subject SUBJECT --start TIME --end TIME
   [--calendar ID] [--location LOCATION] [--attendees EMAIL]
   [--all-day] [--event-timezone IANA_ZONE] [--online-meeting] [--transaction-id ID] [--no-reminder|--reminder-minutes N]
   [--body BODY] [--html]
   [-r daily|weekdays|weekly|monthly|yearly]
-olk calendar update <ID> [--subject SUBJECT] [--start TIME] [--end TIME]
+mog calendar update <ID> [--subject SUBJECT] [--start TIME] [--end TIME]
   [--location LOCATION|none] [--all-day|--timed] [--event-timezone IANA_ZONE] [--no-reminder|--reminder-minutes N]
   [--body BODY] [--html] [--clear-body]
-olk calendar attachments list <EVENT_ID>
-olk calendar attachments add <EVENT_ID> <FILE>
-olk calendar attachments download <EVENT_ID> <ATTACHMENT_ID> [--out DIR]
-olk calendar attachments delete <EVENT_ID> <ATTACHMENT_ID> --force
-olk calendar delete <ID> --force
-olk calendar respond <ID> accept|decline|tentative
-olk calendar calendars
-olk calendar availability --emails EMAIL
-olk calendar find-times --attendees EMAIL
+mog calendar attachments list <EVENT_ID>
+mog calendar attachments add <EVENT_ID> <FILE>
+mog calendar attachments download <EVENT_ID> <ATTACHMENT_ID> [--out DIR]
+mog calendar attachments delete <EVENT_ID> <ATTACHMENT_ID> --force
+mog calendar delete <ID> --force
+mog calendar respond <ID> accept|decline|tentative
+mog calendar calendars
+mog calendar availability --emails EMAIL
+mog calendar find-times --attendees EMAIL
 ```
 
 Calendar JSON includes provider synchronization metadata, lifecycle/series
@@ -259,28 +259,28 @@ receive the attachment.
 ## Contacts, tasks, and OneDrive
 
 ```bash
-olk contacts list|search|get|create|update|delete
-olk contacts delta [--token TOKEN]
-olk todo lists list|create|delete
-olk todo list <LIST_ID>
-olk todo get <LIST_ID> <TASK_ID>
-olk todo create|update|complete|delete
-olk todo checklist list|create|toggle|update|delete
-olk todo attach list|upload|download|delete
-olk todo links list|create|delete
-olk drive ls [PATH]
-olk drive get <ID>
-olk drive search <QUERY>
-olk drive upload|download|mkdir|cp|mv|rm|share|versions|info
-olk people search <QUERY>
+mog contacts list|search|get|create|update|delete
+mog contacts delta [--token TOKEN]
+mog todo lists list|create|delete
+mog todo list <LIST_ID>
+mog todo get <LIST_ID> <TASK_ID>
+mog todo create|update|complete|delete
+mog todo checklist list|create|toggle|update|delete
+mog todo attach list|upload|download|delete
+mog todo links list|create|delete
+mog drive ls [PATH]
+mog drive get <ID>
+mog drive search <QUERY>
+mog drive upload|download|mkdir|cp|mv|rm|share|versions|info
+mog people search <QUERY>
 ```
 
 ## Sync and configuration
 
 ```bash
-olk changes [--mail-token TOKEN] [--calendar-token TOKEN] [--contacts-token TOKEN]
-olk config show|set|reset
-olk version --json
+mog changes [--mail-token TOKEN] [--calendar-token TOKEN] [--contacts-token TOKEN]
+mog config show|set|reset
+mog version --json
 ```
 
 See [scripting and synchronization](scripting.md) for cursor handling and

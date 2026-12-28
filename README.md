@@ -1,7 +1,8 @@
-# olk — Microsoft Outlook in Your Terminal
+# mog — Microsoft Outlook in Your Terminal
 
-`olk` is a scriptable CLI and MCP server for Outlook mail, calendars, contacts,
-tasks, and OneDrive, powered by Microsoft Graph.
+`mog` is a scriptable CLI and MCP server for Outlook mail, calendars, contacts,
+tasks, and OneDrive, powered by Microsoft Graph. It is a fork of
+[olkcli](https://github.com/rlrghb/olkcli).
 
 - **For AI agents:** Give your AI agent access to email, calendars, contacts,
   tasks, and OneDrive through MCP or the CLI.
@@ -15,9 +16,9 @@ tasks, and OneDrive, powered by Microsoft Graph.
 ## Install
 
 ```bash
-brew install rlrghb/tap/olk
-# or
-go install github.com/rlrghb/olkcli/cmd/olk@latest
+go install github.com/dreamorosi/mog/cmd/mog@latest
+# or, from a clone
+make install
 ```
 
 See [macOS notes](docs/authentication.md#macos-keychain) if macOS asks for
@@ -26,28 +27,27 @@ Keychain access after an upgrade.
 ## Quick start
 
 ```bash
-olk auth login
-olk auth status
-olk mail list --json --results-only --select id,subject,from
-olk mail search 'from:person@example.com subject:urgent'
-olk calendar view --days 7
-olk contacts search "Alex"
-olk todo lists list
-olk drive ls
+mog auth login
+mog auth status
+mog mail list --json --results-only --select id,subject,from
+mog mail search 'from:person@example.com subject:urgent'
+mog calendar view --days 7
+mog contacts search "Alex"
+mog todo lists list
+mog drive ls
 ```
 
 For work/school accounts and enterprise-only features:
 
 ```bash
-olk auth login --enterprise
+mog auth login --enterprise
 ```
 
 ### Connect an AI agent
 
-- **OpenClaw:** Install the [olk skill from ClawHub](https://clawhub.ai/rlrghb/skills/olk).
-- **Claude Code:** Run `claude mcp add --scope user outlook -- olk mcp`.
-- **Codex:** Run `codex mcp add outlook -- olk mcp`.
-- **Other MCP clients:** Configure your client to run `olk mcp`.
+- **Claude Code:** Run `claude mcp add --scope user outlook -- mog mcp`.
+- **Codex:** Run `codex mcp add outlook -- mog mcp`.
+- **Other MCP clients:** Configure your client to run `mog mcp`.
 
 MCP exposes read tools by default; write, send, and destructive tools require
 explicit opt-in. See [MCP and AI agents](docs/mcp.md) for details.
@@ -56,19 +56,19 @@ explicit opt-in. See [MCP and AI agents](docs/mcp.md) for details.
 
 | Need | Command |
 | --- | --- |
-| Check the signed-in account | `olk auth status` or `olk whoami` |
-| Find message IDs and subjects | `olk mail list --json --results-only --select id,subject,from` |
-| Search mail | `olk mail search "from:person@example.com subject:urgent"` |
-| View the next week | `olk calendar view --days 7` |
-| Search contacts | `olk contacts search "Alex"` |
-| List task lists | `olk todo lists list` |
-| Browse OneDrive | `olk drive ls` |
-| Send mail | `olk mail send --to person@example.com --subject "Hi" --body "Hello"` |
-| Draft a reply-all with an extra Cc | `olk mail reply <ID> --reply-all --draft --body "$(cat reply.txt)" --cc person@example.com` |
-| Draft HTML with an inline image | `olk mail drafts create --to person@example.com --subject "Steps" --html --body '<img src="cid:steps">' --inline steps=steps.png` |
-| Synchronize changes | `olk changes --json` |
-| Use JSON for scripts | `olk mail list --json --results-only` |
-| Use as an MCP server | `olk mcp` |
+| Check the signed-in account | `mog auth status` or `mog whoami` |
+| Find message IDs and subjects | `mog mail list --json --results-only --select id,subject,from` |
+| Search mail | `mog mail search "from:person@example.com subject:urgent"` |
+| View the next week | `mog calendar view --days 7` |
+| Search contacts | `mog contacts search "Alex"` |
+| List task lists | `mog todo lists list` |
+| Browse OneDrive | `mog drive ls` |
+| Send mail | `mog mail send --to person@example.com --subject "Hi" --body "Hello"` |
+| Draft a reply-all with an extra Cc | `mog mail reply <ID> --reply-all --draft --body "$(cat reply.txt)" --cc person@example.com` |
+| Draft HTML with an inline image | `mog mail drafts create --to person@example.com --subject "Steps" --html --body '<img src="cid:steps">' --inline steps=steps.png` |
+| Synchronize changes | `mog changes --json` |
+| Use JSON for scripts | `mog mail list --json --results-only` |
+| Use as an MCP server | `mog mcp` |
 
 See the [command reference](docs/commands.md) for all commands and flags.
 
@@ -79,11 +79,11 @@ Use a `cid:` URL in the HTML and supply the matching image with repeatable
 reply-all drafts:
 
 ```bash
-olk mail reply <ID> --draft --html \
+mog mail reply <ID> --draft --html \
   --body '<p>See both images:</p><img src="cid:logo"><img src="cid:steps">' \
   --inline logo=logo.png --inline steps=steps.png
 
-olk mail drafts create --to person@example.com --subject "Instructions" --html \
+mog mail drafts create --to person@example.com --subject "Instructions" --html \
   --body '<p>Follow these steps:</p><img src="cid:steps">' \
   --inline steps=steps.png
 ```
@@ -98,8 +98,8 @@ commands do not send mail; immediate sends and forwards do not accept
 Results are written to stdout; diagnostics and prompts go to stderr.
 
 ```bash
-olk mail list --json --results-only | jq '.[].subject'
-olk contacts list --plain
+mog mail list --json --results-only | jq '.[].subject'
+mog contacts list --plain
 ```
 
 Output modes are JSON (`--json`), TSV (`--plain`), and aligned tables by

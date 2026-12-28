@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/rlrghb/olkcli/internal/secrets"
+	"github.com/dreamorosi/mog/internal/secrets"
 )
 
 // TokenData holds the persisted token information for an account.

@@ -30,7 +30,7 @@ func connectE2E(t *testing.T, writes ...string) *mcp.ClientSession {
 	}
 	t.Cleanup(func() { _ = ss.Close() })
 
-	client := mcp.NewClient(&mcp.Implementation{Name: "olk-test", Version: "v0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "mog-test", Version: "v0"}, nil)
 	cs, err := client.Connect(ctx, clientT, nil)
 	if err != nil {
 		t.Fatalf("client connect: %v", err)
@@ -102,8 +102,8 @@ func TestE2E_CallVersion(t *testing.T) {
 // account, run with an empty config dir, surfaces a tool error (not a transport
 // error) with diagnostics in the content.
 func TestE2E_ErrorPath(t *testing.T) {
-	t.Setenv("OLK_CONFIG_DIR", t.TempDir())
-	t.Setenv("OLK_ACCOUNT", "")
+	t.Setenv("MOG_CONFIG_DIR", t.TempDir())
+	t.Setenv("MOG_ACCOUNT", "")
 
 	cs := connectE2E(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
