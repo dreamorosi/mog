@@ -85,7 +85,7 @@ When adding provider metadata, update the relevant `$select` lists for list/get/
 
 ## Release & distribution
 
-Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release. There is no Homebrew tap, npm package, MCP Registry listing, or skill marketplace listing.
+Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release and update the `mog` cask in `dreamorosi/homebrew-tap` (`homebrew_casks` in `.goreleaser.yaml`, pushed with the `HOMEBREW_TAP_TOKEN` secret); a postflight step strips the macOS quarantine xattr so the unsigned binary launches. There is no npm package, MCP Registry listing, or skill marketplace listing.
 
 ## Dependencies
 

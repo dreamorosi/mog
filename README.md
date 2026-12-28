@@ -16,9 +16,9 @@ tasks, and OneDrive, powered by Microsoft Graph. It is a fork of
 ## Install
 
 ```bash
+brew install dreamorosi/tap/mog
+# or
 go install github.com/dreamorosi/mog/cmd/mog@latest
-# or, from a clone
-make install
 ```
 
 See [macOS notes](docs/authentication.md#macos-keychain) if macOS asks for
