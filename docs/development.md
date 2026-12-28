@@ -65,6 +65,7 @@ golangci-lint. The lint workflow currently uses golangci-lint v2.11.4.
 ## Releases
 
 A `vX.Y.Z` tag attaches the binary archives and `checksums.txt` to a GitHub
-release through the release workflow.
+release and updates the `mog` cask in `dreamorosi/homebrew-tap` through the
+release workflow. The tap push needs the `HOMEBREW_TAP_TOKEN` repository secret.
 
 Never commit OAuth tokens, client secrets, generated binaries, or account data.

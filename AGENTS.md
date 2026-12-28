@@ -49,7 +49,7 @@
 
 ## Release & Distribution
 
-- A `vX.Y.Z` tag triggers `release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release. There is no Homebrew tap, npm package, MCP Registry listing, or skill marketplace listing.
+- A `vX.Y.Z` tag triggers `release.yml`, which runs goreleaser to attach the binary archives and `checksums.txt` to a GitHub release and update the `mog` cask in `dreamorosi/homebrew-tap` (via the `HOMEBREW_TAP_TOKEN` secret, with a quarantine-strip postflight). There is no npm package, MCP Registry listing, or skill marketplace listing.
 
 ## Key Design Decisions
 
