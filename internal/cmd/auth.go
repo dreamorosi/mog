@@ -334,18 +334,30 @@ func (c *AuthStatusCmd) Run(ctx *RunContext) error {
 		return fmt.Errorf("graph client: %w", err)
 	}
 
+	backend := ""
+	if store, storeErr := ctx.Store(); storeErr == nil {
+		if ks, ok := store.(*secrets.KeyringStore); ok {
+			backend = ks.Backend()
+		}
+	}
+
 	if ctx.Flags.JSON {
 		return ctx.Printer().PrintJSON(struct {
-			Account       string `json:"account,omitempty"`
-			Authenticated bool   `json:"authenticated"`
-			Status        string `json:"status"`
+			Account        string `json:"account,omitempty"`
+			Authenticated  bool   `json:"authenticated"`
+			Status         string `json:"status"`
+			KeyringBackend string `json:"keyring_backend,omitempty"`
 		}{
-			Account:       email,
-			Authenticated: true,
-			Status:        "authenticated",
+			Account:        email,
+			Authenticated:  true,
+			Status:         "authenticated",
+			KeyringBackend: backend,
 		}, 1, "")
 	}
 
 	fmt.Printf("Account: %s\nStatus: Authenticated\n", outfmt.Sanitize(email))
+	if backend != "" {
+		fmt.Printf("Credential store: %s\n", backend)
+	}
 	return nil
 }

@@ -121,6 +121,39 @@ an already-issued access token remains valid at Microsoft Graph until expiry.
 Headless file-backend environments must set `MOG_KEYRING_PASSWORD` and protect
 the config directory (`0700` directory, `0600` files).
 
+### Choosing the credential store
+
+`MOG_KEYRING_BACKEND` picks where tokens are stored:
+
+| Value | Store | Platforms |
+| --- | --- | --- |
+| `auto` (default) | The platform's native store, falling back to `file` | all |
+| `keychain` | macOS Keychain | macOS |
+| `secret-service` | Secret Service over D-Bus (gnome-keyring, KeePassXC) | Linux |
+| `kwallet` | KDE Wallet | Linux |
+| `wincred` | Windows Credential Manager | Windows |
+| `pass` | [pass](https://www.passwordstore.org/) | macOS, Linux, BSD |
+| `file` | Encrypted files in `<config dir>/keyring` | all |
+
+In `auto` mode mog tries the Keychain on macOS, WinCred on Windows, and Secret
+Service, KWallet and then pass on Linux. On Linux it skips Secret Service and
+KWallet when `DBUS_SESSION_BUS_ADDRESS` is unset or `disabled:`, and gives up
+on either after 10 seconds if the D-Bus service does not answer. When no native
+store can be used, mog falls back to the file store and prints a warning to
+stderr naming each store it could not use. Install and start a Secret Service
+provider to fix that, or set `MOG_KEYRING_BACKEND=file` to use the file store
+deliberately and silence the warning.
+
+Any other value requires that store: if it cannot be opened, mog fails rather
+than falling back. Unknown values and values for another platform are errors.
+Changing the store does not move existing tokens; run `mog auth login` again
+after switching.
+
+The file store needs a non-empty passphrase, from `MOG_KEYRING_PASSWORD` or
+the interactive prompt; an empty `MOG_KEYRING_PASSWORD` counts as unset. A file
+store created by an older build with an empty passphrase can no longer be
+opened: remove `<config dir>/keyring` and sign in again.
+
 ### Concurrent processes on Linux
 
 Credential reads, refreshes and writes use a per-account file lock. On Linux,
