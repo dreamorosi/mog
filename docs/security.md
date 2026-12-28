@@ -12,6 +12,7 @@
 - `--no-send` blocks immediate mail, reply, forward, draft-send, and meeting sends while allowing other guarded writes, including `mail reply --draft` creation.
 - `--no-input` prevents prompts in unattended execution.
 - MCP requires explicit tool-tier opt-ins for mutations.
+- MCP tools read local files to send only from under `mog mcp --upload-dir` and write local files only under `--download-dir`. Both are off by default. Paths outside the directory, including through symlinks, are refused. See [MCP and AI agents](mcp.md).
 
 ## External content
 

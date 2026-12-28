@@ -87,7 +87,7 @@ func (c *MailSendCmd) Run(ctx *RunContext) error {
 			// Bound the file read before serializing the full sendMail payload;
 			// anything >= 3 MB raw already expands past Graph's 4 MB request limit.
 			remaining := int64(graphapi.MaxInlineAttachmentBytes) - 1 - totalSize
-			data, err := readLocalFile(path, remaining)
+			data, err := ctx.readLocal(path, remaining)
 			if err != nil {
 				return fmt.Errorf("attachment %q (attachments must be under 3 MB raw and 4 MB encoded with message): %w", path, err)
 			}

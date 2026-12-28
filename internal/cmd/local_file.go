@@ -12,7 +12,16 @@ import (
 // too. It never reads more than limit+1 bytes, so a file that grows after the
 // check is refused rather than loaded.
 func readLocalFile(path string, limit int64) ([]byte, error) {
-	info, err := os.Stat(path)
+	return readCheckedFile(path, limit, os.Stat, openNoBlock)
+}
+
+// openNoBlock opens path for reading without waiting for a writer.
+func openNoBlock(path string) (*os.File, error) { return os.OpenFile(path, openReadNoBlock, 0) }
+
+// readCheckedFile is readLocalFile with the stat and open supplied, so a read
+// confined to an os.Root makes the same checks. path names the file in errors.
+func readCheckedFile(path string, limit int64, stat func(string) (os.FileInfo, error), open func(string) (*os.File, error)) ([]byte, error) {
+	info, err := stat(path)
 	if err != nil {
 		return nil, err
 	}
@@ -21,7 +30,7 @@ func readLocalFile(path string, limit int64) ([]byte, error) {
 	}
 	// Opened without blocking, so a pipe swapped in since the check is
 	// refused below rather than waited on.
-	f, err := openNoBlock(path)
+	f, err := open(path)
 	if err != nil {
 		return nil, err
 	}

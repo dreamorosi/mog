@@ -28,7 +28,7 @@ func (c *MailReplyCmd) Run(ctx *RunContext) error {
 	if len(c.Inline) > 0 && (!c.HTML || !c.Draft) {
 		return fmt.Errorf("--inline requires both --html and --draft")
 	}
-	inlineAttachments, err := prepareInlineAttachments(c.Inline, c.Body)
+	inlineAttachments, err := prepareInlineAttachments(ctx, c.Inline, c.Body)
 	if err != nil {
 		return err
 	}

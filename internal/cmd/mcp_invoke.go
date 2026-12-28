@@ -71,7 +71,12 @@ func makeHandler(b *toolBinding) mcp.ToolHandler {
 		if saves == nil {
 			saves = &saveScope{refusal: "no --download-dir is set"}
 		}
-		runCtx := &RunContext{Ctx: callCtx, signalCtx: b.env.signalCtx, Flags: &cli.RootFlags, cache: b.env.cache, saves: saves, stdinIsProtocol: true}
+		uploads := b.env.uploads
+		if uploads == nil {
+			uploads = &uploadScope{refusal: "no --upload-dir is set"}
+		}
+		runCtx := &RunContext{Ctx: callCtx, signalCtx: b.env.signalCtx, Flags: &cli.RootFlags, cache: b.env.cache,
+			saves: saves, uploads: uploads, stdinIsProtocol: true}
 
 		limit := b.maxOutputBytes
 		if limit <= 0 {
@@ -278,6 +283,65 @@ func withDownloadOut(b *toolBinding, args map[string]any) map[string]any {
 	return args
 }
 
+// inlineFlagName is the flag that pairs a content ID with a local image as
+// CID=PATH.
+const inlineFlagName = "inline"
+
+// withUploadPaths confines the local files an agent names for upload before
+// kong sees them: a relative path is taken under the operator's --upload-dir,
+// and one outside it, or any path at all without it, is refused. Kong would
+// otherwise resolve a relative path against the server's working directory,
+// and its existingfile check would tell the agent whether any path exists. The
+// command still reads through its uploadScope, so this only decides where a
+// path points and refuses a bad one before anything touches the disk.
+func withUploadPaths(b *toolBinding, args map[string]any) (map[string]any, error) {
+	scope := b.env.uploads
+	if scope == nil {
+		scope = &uploadScope{refusal: "no --upload-dir is set"}
+	}
+	var copied map[string]any
+	for _, name := range uploadArgs[b.name] {
+		v, given := args[name]
+		if !given {
+			continue
+		}
+		list, isList := v.([]any)
+		if !isList {
+			list = []any{v}
+		}
+		confined := make([]any, len(list))
+		for i, e := range list {
+			s := sprintArg(e)
+			prefix, p := "", s
+			if name == inlineFlagName {
+				if cid, path, ok := strings.Cut(s, "="); ok {
+					prefix, p = cid+"=", path
+				}
+			}
+			rel, err := scope.rel(p)
+			if err != nil {
+				return nil, err
+			}
+			confined[i] = prefix + filepath.Join(scope.path, rel)
+		}
+		if copied == nil {
+			copied = make(map[string]any, len(args))
+			for k, val := range args {
+				copied[k] = val
+			}
+		}
+		if isList {
+			copied[name] = confined
+		} else {
+			copied[name] = confined[0]
+		}
+	}
+	if copied == nil {
+		return args, nil
+	}
+	return copied, nil
+}
+
 // failedResult reports a failed call: whatever it printed, capped like any
 // output, then the error, which is kept even when the output fills the cap.
 func failedResult(stdout, stderr string, runErr error, limit int) *mcp.CallToolResult {
@@ -408,6 +472,10 @@ func classifyError(msg string) (code, action string) {
 func buildArgv(b *toolBinding, args map[string]any) ([]string, error) {
 	argv := append([]string{}, b.path...)
 	args = withDownloadOut(b, args)
+	args, err := withUploadPaths(b, args)
+	if err != nil {
+		return nil, err
+	}
 
 	for _, f := range b.node.Flags {
 		if f.Hidden || f.Name == helpFlagName {

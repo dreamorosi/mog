@@ -28,6 +28,7 @@ type MCPCmd struct {
 	AllowTool        []string `help:"Restrict exposed tools to these selectors: exact name (mail_list), prefix glob (mail_*, mail.*), or category (read, write, all). Repeatable/csv; default exposes all curated tools." name:"allow-tool" env:"MOG_MCP_ALLOW_TOOL"`
 	MaxOutputBytes   int      `help:"Cap a single tool call's output text in bytes (truncated past this; 0 uses the built-in default)." name:"max-output-bytes" env:"MOG_MCP_MAX_OUTPUT_BYTES"`
 	DownloadDir      string   `help:"Directory under which tools may save files (attachments, .eml exports); relative paths are taken under it. Default: saving is off." name:"download-dir" env:"MOG_MCP_DOWNLOAD_DIR" type:"path"`
+	UploadDir        string   `help:"Directory from which tools may read local files to send (mail attachments, inline images, event attachments); relative paths are taken under it. Default: reading local files is off." name:"upload-dir" env:"MOG_MCP_UPLOAD_DIR" type:"path"`
 	AllowMailbox     []string `help:"Permit agents to direct calls at these delegated mailboxes by name. Repeatable/csv; default permits none, in which case tools act only on the mailbox given by --mailbox at launch." name:"allow-mailbox" env:"MOG_MCP_ALLOW_MAILBOX"`
 }
 
@@ -122,9 +123,17 @@ func (c *MCPCmd) Run(ctx *RunContext) error {
 	if saves.root != nil {
 		defer func() { _ = saves.root.Close() }()
 	}
+	uploads, err := newUploadScope(c.UploadDir)
+	if err != nil {
+		return err
+	}
+	if uploads.root != nil {
+		defer func() { _ = uploads.root.Close() }()
+	}
 	env := launchEnv(flags, mailbox, allowMailbox)
 	env.signalCtx = runCtx
 	env.saves = saves
+	env.uploads = uploads
 	srv, _, err := buildMCPServer(&mcpConfig{
 		allowWrite:       resolveAllowList(c.AllowWrite, writeToolNames(), "--allow-write"),
 		allowSend:        resolveAllowList(c.AllowSend, sendToolNames(), "--allow-send"),

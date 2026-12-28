@@ -94,7 +94,7 @@ func (c *MailDraftsCreateCmd) Run(ctx *RunContext) error {
 	if len(c.Inline) > 0 && !c.HTML {
 		return fmt.Errorf("--inline requires --html")
 	}
-	inlineAttachments, err := prepareInlineAttachments(c.Inline, body)
+	inlineAttachments, err := prepareInlineAttachments(ctx, c.Inline, body)
 	if err != nil {
 		return err
 	}

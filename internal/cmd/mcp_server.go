@@ -22,7 +22,7 @@ const (
 	tierRead        toolTier = iota // always exposed
 	tierSafeWrite                   // --allow-write: reversible / non-send mutation
 	tierSend                        // --allow-send: sends a message or meeting invite
-	tierDestructive                 // --allow-destructive: hard-deletes server data
+	tierDestructive                 // --allow-destructive: deletes server data, or moves it where it can be purged
 )
 
 // curatedTool maps an MCP tool name to the mog leaf command it runs. The set is
@@ -89,7 +89,6 @@ var curatedTools = []curatedTool{
 	{"mail_flag", []string{"mail", "flag"}, tierSafeWrite},
 	{"mail_categorize", []string{"mail", "categorize"}, tierSafeWrite},
 	{"mail_mark", []string{"mail", "mark"}, tierSafeWrite},
-	{"mail_move", []string{"mail", "move"}, tierSafeWrite}, // reversible: a move can be moved back
 	{"mail_folders_create", []string{"mail", "folders", "create"}, tierSafeWrite},
 	{"mail_folders_rename", []string{"mail", "folders", "rename"}, tierSafeWrite},
 	{"contacts_create", []string{"contacts", "create"}, tierSafeWrite},
@@ -109,9 +108,10 @@ var curatedTools = []curatedTool{
 	{"calendar_create", []string{"calendar", "create"}, tierSend},
 	{"calendar_update", []string{"calendar", "update"}, tierSend},
 	// Destructive (--allow-destructive, off by default, vetoed by --no-write):
-	// hard-deletes. The MCP layer supplies --force, since naming the tool is the
-	// deliberate confirmation.
+	// hard-deletes, or moves mail where it can be. The MCP layer supplies
+	// --force, since naming the tool is the deliberate confirmation.
 	{"mail_delete", []string{"mail", "delete"}, tierDestructive},
+	{"mail_move", []string{"mail", "move"}, tierDestructive}, // can move into deleteditems, which is purged
 	{"calendar_delete", []string{"calendar", "delete"}, tierDestructive},
 	{"contacts_delete", []string{"contacts", "delete"}, tierDestructive},
 	{"todo_delete", []string{"todo", "delete"}, tierDestructive},
@@ -158,11 +158,15 @@ type callEnv struct {
 	selectFields SelectFields    // --select: field projection
 	allowMailbox []string        // --allow-mailbox: mailboxes an agent may name per call
 	saves        *saveScope      // --download-dir: where a call may write files; nil refuses all
+	uploads      *uploadScope    // --upload-dir: where a call may read files to send; nil refuses all
 	cache        *mcpCache       // shared store, config, and Graph client across tool calls
 }
 
 // savesEnabled reports whether tool calls may write local files.
 func (e *callEnv) savesEnabled() bool { return e.saves != nil && e.saves.enabled() }
+
+// uploadsEnabled reports whether tool calls may read local files to send.
+func (e *callEnv) uploadsEnabled() bool { return e.uploads != nil && e.uploads.enabled() }
 
 // notifyingDeletes are destructive tools that can also notify people: deleting
 // a meeting you organize cancels it for every attendee. --no-send hides them.
@@ -175,6 +179,22 @@ var notifyingDeletes = map[string]bool{
 // mail_get, stay and refuse the save itself.
 var saveOnlyTools = map[string]bool{
 	"calendar_attachments_download": true,
+}
+
+// uploadArgs names, per curated tool, the arguments that name a local file to
+// send to Graph. Under MCP each is confined to --upload-dir and refused
+// without it; TestUploadArgs_CoverEveryLocalPath keeps the list complete.
+var uploadArgs = map[string][]string{
+	"mail_send":                {"attach"},
+	"mail_reply":               {inlineFlagName},
+	"mail_drafts_create":       {inlineFlagName},
+	"calendar_attachments_add": {"file"},
+}
+
+// uploadOnlyTools exist only to send a local file, so they are withheld when
+// reading local files is off. The others stay and refuse the file argument.
+var uploadOnlyTools = map[string]bool{
+	"calendar_attachments_add": true,
 }
 
 // mailboxAllowed reports whether an agent may direct a call at target. An empty
@@ -208,6 +228,9 @@ func (cfg *mcpConfig) exposes(ct curatedTool) bool {
 		return false
 	}
 	if saveOnlyTools[ct.name] && !cfg.env.savesEnabled() {
+		return false
+	}
+	if uploadOnlyTools[ct.name] && !cfg.env.uploadsEnabled() {
 		return false
 	}
 	switch ct.tier {
