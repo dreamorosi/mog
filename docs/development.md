@@ -64,9 +64,7 @@ golangci-lint. The lint workflow currently uses golangci-lint v2.11.4.
 
 ## Releases
 
-A `vX.Y.Z` tag publishes Homebrew, npm, and the MCP Registry through the
-release workflow. npm and registry publishing use OIDC rather than long-lived
-publish tokens. The ClawHub skill is published separately from a directory
-containing only `SKILL.md`.
+A `vX.Y.Z` tag publishes Homebrew through the release workflow. The ClawHub
+skill is published separately from a directory containing only `SKILL.md`.
 
 Never commit OAuth tokens, client secrets, generated binaries, or account data.
