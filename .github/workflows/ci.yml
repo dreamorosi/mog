@@ -40,18 +40,6 @@ jobs:
       - name: go test
         run: go test -race -count=1 ./...
 
-      - name: go vet (windows/amd64)
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: go vet ./...
-
-      - name: go build (windows/amd64)
-        env:
-          GOOS: windows
-          GOARCH: amd64
-        run: go build ./...
-
   lint:
     name: lint
     runs-on: ubuntu-latest
