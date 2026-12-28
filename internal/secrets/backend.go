@@ -29,20 +29,27 @@ type backendChoice struct {
 // backendChoices leaves out keyctl: it keeps tokens in kernel memory, which
 // is lost on reboot, and with mog's configuration it has never opened.
 var backendChoices = []backendChoice{
-	{keyring.KeychainBackend, "macOS", onlyOn("darwin")},
-	{keyring.SecretServiceBackend, "Linux", onlyOn("linux")},
-	{keyring.KWalletBackend, "Linux", onlyOn("linux")},
-	{keyring.WinCredBackend, "Windows", onlyOn("windows")},
-	{keyring.PassBackend, "macOS, Linux and BSD", func(goos string) bool { return goos != "windows" }},
+	{keyring.KeychainBackend, "macOS", onlyOn(goosDarwin)},
+	{keyring.SecretServiceBackend, "Linux", onlyOn(goosLinux)},
+	{keyring.KWalletBackend, "Linux", onlyOn(goosLinux)},
+	{keyring.WinCredBackend, "Windows", onlyOn(goosWindows)},
+	{keyring.PassBackend, "macOS, Linux and BSD", func(goos string) bool { return goos != goosWindows }},
 	{keyring.FileBackend, "every platform", func(string) bool { return true }},
 }
+
+const (
+	goosDarwin  = "darwin"
+	goosLinux   = "linux"
+	goosWindows = "windows"
+)
 
 func onlyOn(want string) func(string) bool {
 	return func(goos string) bool { return goos == want }
 }
 
 func backendNames() []string {
-	names := []string{backendAuto}
+	names := make([]string, 0, 1+len(backendChoices))
+	names = append(names, backendAuto)
 	for _, c := range backendChoices {
 		names = append(names, string(c.backend))
 	}
@@ -72,11 +79,11 @@ func parseBackend(value, goos string) (keyring.BackendType, error) {
 
 func osName(goos string) string {
 	switch goos {
-	case "darwin":
+	case goosDarwin:
 		return "macOS"
-	case "linux":
+	case goosLinux:
 		return "Linux"
-	case "windows":
+	case goosWindows:
 		return "Windows"
 	}
 	return goos
@@ -87,11 +94,11 @@ func osName(goos string) string {
 // does not take over from it.
 func autoCandidates(goos string) []keyring.BackendType {
 	switch goos {
-	case "darwin":
+	case goosDarwin:
 		return []keyring.BackendType{keyring.KeychainBackend}
-	case "linux":
+	case goosLinux:
 		return []keyring.BackendType{keyring.SecretServiceBackend, keyring.KWalletBackend, keyring.PassBackend}
-	case "windows":
+	case goosWindows:
 		return []keyring.BackendType{keyring.WinCredBackend}
 	}
 	return []keyring.BackendType{keyring.PassBackend}
@@ -157,7 +164,7 @@ func selectBackends(value, goos string, getenv func(string) string, available []
 		switch {
 		case !slices.Contains(available, b):
 			sel.skipped = append(sel.skipped, fmt.Sprintf("%s: %s", b, unavailableReason(b)))
-		case goos == "linux" && usesDBus(b) && dbusSessionProblem(getenv("DBUS_SESSION_BUS_ADDRESS")) != "":
+		case goos == goosLinux && usesDBus(b) && dbusSessionProblem(getenv("DBUS_SESSION_BUS_ADDRESS")) != "":
 			sel.skipped = append(sel.skipped, fmt.Sprintf("%s: skipped because %s",
 				b, dbusSessionProblem(getenv("DBUS_SESSION_BUS_ADDRESS"))))
 		default:
@@ -177,14 +184,14 @@ var dbusOpenTimeout = 10 * time.Second
 
 // openWithTimeout gives up on open after timeout. The goroutine running it
 // may stay blocked until the process exits.
-func openWithTimeout(cfg keyring.Config, open openFunc, timeout time.Duration) (keyring.Keyring, error) {
+func openWithTimeout(cfg *keyring.Config, open openFunc, timeout time.Duration) (keyring.Keyring, error) {
 	type result struct {
 		ring keyring.Keyring
 		err  error
 	}
 	ch := make(chan result, 1)
 	go func() {
-		ring, err := open(cfg)
+		ring, err := open(*cfg)
 		ch <- result{ring, err}
 	}()
 
@@ -235,12 +242,12 @@ func fallbackWarning(goos, fileDir string, reasons []string) string {
 		fmt.Fprintf(&b, "  %s\n", r)
 	}
 	switch goos {
-	case "linux":
+	case goosLinux:
 		b.WriteString("To use the Secret Service, install and start a provider such as gnome-keyring or KeePassXC in a D-Bus session; " +
 			"set MOG_KEYRING_BACKEND=secret-service to fail instead of falling back.\n")
-	case "darwin":
+	case goosDarwin:
 		b.WriteString("To use the macOS Keychain, run a build compiled with cgo, such as a release build.\n")
-	case "windows":
+	case goosWindows:
 		b.WriteString("To use the Windows Credential Manager, check that it is available to this user; " +
 			"set MOG_KEYRING_BACKEND=wincred to fail instead of falling back.\n")
 	default:

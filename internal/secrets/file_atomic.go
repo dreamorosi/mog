@@ -59,7 +59,7 @@ func openBackends(cfg *keyring.Config, open openFunc) (keyring.Keyring, keyring.
 		var ring keyring.Keyring
 		var err error
 		if usesDBus(b) {
-			ring, err = openWithTimeout(sub, open, dbusOpenTimeout)
+			ring, err = openWithTimeout(&sub, open, dbusOpenTimeout)
 		} else {
 			ring, err = open(sub)
 		}

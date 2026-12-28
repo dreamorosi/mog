@@ -55,7 +55,7 @@ func stderrPromptWithContext(ctx context.Context, prompt string) (string, error)
 		return "", fmt.Errorf("reading password: %w", err)
 	}
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == goosWindows {
 		fmt.Fprintf(os.Stderr, "%s: ", prompt)
 		return readPasswordWithContext(ctx, int(os.Stdin.Fd()))
 	}
@@ -127,7 +127,7 @@ func NewKeyringStoreContext(ctx context.Context) (*KeyringStore, error) {
 		return nil, fmt.Errorf("creating keyring directory: %w", err)
 	}
 	// Ensure restrictive permissions even if the directory already existed.
-	if runtime.GOOS != "windows" {
+	if runtime.GOOS != goosWindows {
 		if err := os.Chmod(keyringDir, 0o700); err != nil {
 			return nil, fmt.Errorf("setting keyring directory permissions: %w", err)
 		}

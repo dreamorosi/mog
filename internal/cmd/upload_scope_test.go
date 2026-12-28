@@ -84,7 +84,7 @@ func TestUploadScope_ReadsUnderTheRoot(t *testing.T) {
 		filepath.Join(s.path, "sub", "photo.png"),
 	} {
 		data, err := s.read(p, 1<<20)
-		if err != nil || string(data) != string(testPNG) {
+		if err != nil || !bytes.Equal(data, testPNG) {
 			t.Errorf("read(%q) = %q, %v", p, data, err)
 		}
 	}
@@ -148,7 +148,7 @@ func TestUploadScope_RootMayItselfBeASymlink(t *testing.T) {
 
 func TestRunContext_CLIReadsAreUnconfined(t *testing.T) {
 	secret := secretFile(t)
-	if data, err := (&RunContext{}).readLocal(secret, 1<<20); err != nil || string(data) != string(testPNG) {
+	if data, err := (&RunContext{}).readLocal(secret, 1<<20); err != nil || !bytes.Equal(data, testPNG) {
 		t.Errorf("readLocal = %q, %v", data, err)
 	}
 }
@@ -214,10 +214,10 @@ func TestMCPUploadPaths_ConfinedToTheUploadDir(t *testing.T) {
 		t.Run(tc.tool, func(t *testing.T) {
 			b := bindingFor(t, tc.tool, env, tc.path...)
 			for p, want := range map[string]string{
-				"photo.png":                            filepath.Join(s.path, "photo.png"),
-				"sub/photo.png":                        filepath.Join(s.path, "sub", "photo.png"),
-				filepath.Join(s.path, "sub/photo.png"): filepath.Join(s.path, "sub", "photo.png"),
-				"~/photo.png":                          filepath.Join(s.path, "~", "photo.png"),
+				"photo.png":     filepath.Join(s.path, "photo.png"),
+				"sub/photo.png": filepath.Join(s.path, "sub", "photo.png"),
+				filepath.Join(s.path, "sub", "photo.png"): filepath.Join(s.path, "sub", "photo.png"),
+				"~/photo.png": filepath.Join(s.path, "~", "photo.png"),
 			} {
 				argv, err := buildArgv(b, tc.args(p))
 				if err != nil {
