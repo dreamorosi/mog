@@ -48,7 +48,7 @@ jobs:
           retention-days: 1
 
   release:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     needs: pre-build
     timeout-minutes: 60
     steps:
