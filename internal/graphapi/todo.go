@@ -450,9 +450,13 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 	}
 
 	task := todoTaskWrite{Title: title}
+	// An empty due, start or recurrence value clears the property, which
+	// Graph does for a null.
+	var cleared []string
 
-	// An empty due, start or recurrence value leaves the property out of the
-	// patch, as the SDK did when the property was set to nil.
+	if dueDate != nil && *dueDate == "" {
+		cleared = append(cleared, "dueDateTime")
+	}
 	if dueDate != nil && *dueDate != "" {
 		parsed, err := parseDate(*dueDate)
 		if err != nil {
@@ -472,6 +476,9 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		task.Body = &wireItemBody{ContentType: "text", Content: *body}
 	}
 
+	if startDate != nil && *startDate == "" {
+		cleared = append(cleared, "startDateTime")
+	}
 	if startDate != nil && *startDate != "" {
 		parsed, err := parseDate(*startDate)
 		if err != nil {
@@ -492,6 +499,9 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		task.IsReminderOn = &isOn
 	}
 
+	if recurrence != nil && *recurrence == "" {
+		cleared = append(cleared, "recurrence")
+	}
 	if recurrence != nil && *recurrence != "" {
 		var start time.Time
 		switch {
@@ -513,8 +523,12 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		task.Categories = categories
 	}
 
+	patch, err := todoPatchWithNulls(&task, cleared)
+	if err != nil {
+		return nil, err
+	}
 	var resp *todoWireTask
-	req := apiRequest{method: http.MethodPatch, path: todoTaskPath(target, listID, taskID), body: task}
+	req := apiRequest{method: http.MethodPatch, path: todoTaskPath(target, listID, taskID), body: patch}
 	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("updating todo task", target, todoGrantHint, err)
 	}
@@ -524,6 +538,26 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 
 	result := todoConvertTask(resp)
 	return &result, nil
+}
+
+// todoPatchWithNulls returns task as a JSON object with each property in
+// cleared set to null.
+func todoPatchWithNulls(task *todoTaskWrite, cleared []string) (any, error) {
+	if len(cleared) == 0 {
+		return task, nil
+	}
+	data, err := json.Marshal(task)
+	if err != nil {
+		return nil, fmt.Errorf("encoding todo task: %w", err)
+	}
+	patch := map[string]json.RawMessage{}
+	if err := json.Unmarshal(data, &patch); err != nil {
+		return nil, fmt.Errorf("encoding todo task: %w", err)
+	}
+	for _, name := range cleared {
+		patch[name] = json.RawMessage("null")
+	}
+	return patch, nil
 }
 
 // DeleteTodoTask deletes a task.
