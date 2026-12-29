@@ -23,6 +23,7 @@ var mutatingVerbs = map[string]bool{
 // justification comment — never to silence a genuinely-mutating method.
 var readOnlyMutationException = map[string]bool{
 	"FindMeetingTimes": true, // POST /me/findMeetingTimes is a read-only query
+	"GetSchedule":      true, // POST /me/calendar/getSchedule is a read-only free/busy query
 }
 
 // TestEveryMutationIsGuarded is a security invariant: every *Client method that

@@ -3,9 +3,9 @@ package graphapi
 import (
 	"context"
 	"fmt"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"net/http"
+	"net/url"
+	"slices"
 )
 
 // AutoReplySettings is a simplified auto-reply configuration for output
@@ -18,41 +18,54 @@ type AutoReplySettings struct {
 	ExternalAudience string `json:"externalAudience"`
 }
 
+// settingsMailbox is the part of Graph's mailboxSettings that mog reads and
+// writes.
+type settingsMailbox struct {
+	AutomaticRepliesSetting *settingsAutoReply `json:"automaticRepliesSetting,omitempty"`
+}
+
+type settingsAutoReply struct {
+	ExternalAudience       string                `json:"externalAudience,omitempty"`
+	ExternalReplyMessage   string                `json:"externalReplyMessage,omitempty"`
+	InternalReplyMessage   string                `json:"internalReplyMessage,omitempty"`
+	ScheduledEndDateTime   *wireDateTimeTimeZone `json:"scheduledEndDateTime,omitempty"`
+	ScheduledStartDateTime *wireDateTimeTimeZone `json:"scheduledStartDateTime,omitempty"`
+	Status                 string                `json:"status,omitempty"`
+}
+
+var (
+	settingsAutoReplyStatuses = []string{"disabled", "alwaysEnabled", "scheduled"}
+	settingsExternalAudiences = []string{"none", "contactsOnly", "all"}
+)
+
 // GetAutoReply retrieves the current auto-reply (out-of-office) settings
 func (c *Client) GetAutoReply(ctx context.Context, target string) (*AutoReplySettings, error) {
-	resp, err := c.targetUser(target).MailboxSettings().Get(ctx, &users.ItemMailboxSettingsRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMailboxSettingsRequestBuilderGetQueryParameters{
-			Select: []string{"automaticRepliesSetting"},
-		},
-	})
-	if err != nil {
+	query := url.Values{}
+	query.Set("$select", "automaticRepliesSetting")
+	var resp *settingsMailbox
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "mailboxSettings"), query: query}, &resp); err != nil {
 		return nil, settingsError("getting mailbox settings", target, err)
 	}
+	if resp == nil {
+		return nil, fmt.Errorf("getting mailbox settings: %w", errNilResponse)
+	}
 
-	ars := resp.GetAutomaticRepliesSetting()
+	ars := resp.AutomaticRepliesSetting
 	if ars == nil {
 		return &AutoReplySettings{Status: "disabled", ExternalAudience: "none"}, nil
 	}
 
-	result := &AutoReplySettings{}
-
-	if ars.GetStatus() != nil {
-		result.Status = ars.GetStatus().String()
+	result := &AutoReplySettings{
+		Status:           settingsKnownValue(ars.Status, settingsAutoReplyStatuses...),
+		InternalMessage:  ars.InternalReplyMessage,
+		ExternalMessage:  ars.ExternalReplyMessage,
+		ExternalAudience: settingsKnownValue(ars.ExternalAudience, settingsExternalAudiences...),
 	}
-	if ars.GetInternalReplyMessage() != nil {
-		result.InternalMessage = *ars.GetInternalReplyMessage()
+	if ars.ScheduledStartDateTime != nil {
+		result.StartTime = normalizeGraphUTC(ars.ScheduledStartDateTime.DateTime)
 	}
-	if ars.GetExternalReplyMessage() != nil {
-		result.ExternalMessage = *ars.GetExternalReplyMessage()
-	}
-	if ars.GetExternalAudience() != nil {
-		result.ExternalAudience = ars.GetExternalAudience().String()
-	}
-	if ars.GetScheduledStartDateTime() != nil && ars.GetScheduledStartDateTime().GetDateTime() != nil {
-		result.StartTime = normalizeGraphUTC(*ars.GetScheduledStartDateTime().GetDateTime())
-	}
-	if ars.GetScheduledEndDateTime() != nil && ars.GetScheduledEndDateTime().GetDateTime() != nil {
-		result.EndTime = normalizeGraphUTC(*ars.GetScheduledEndDateTime().GetDateTime())
+	if ars.ScheduledEndDateTime != nil {
+		result.EndTime = normalizeGraphUTC(ars.ScheduledEndDateTime.DateTime)
 	}
 
 	return result, nil
@@ -69,69 +82,27 @@ func (c *Client) SetAutoReply(ctx context.Context, target, status, internalMsg, 
 			return err
 		}
 	}
-	autoReply := models.NewAutomaticRepliesSetting()
-
-	// Set status
-	switch status {
-	case "disabled":
-		s := models.DISABLED_AUTOMATICREPLIESSTATUS
-		autoReply.SetStatus(&s)
-	case "alwaysEnabled":
-		s := models.ALWAYSENABLED_AUTOMATICREPLIESSTATUS
-		autoReply.SetStatus(&s)
-	case "scheduled":
-		s := models.SCHEDULED_AUTOMATICREPLIESSTATUS
-		autoReply.SetStatus(&s)
-	default:
+	if !slices.Contains(settingsAutoReplyStatuses, status) {
 		return fmt.Errorf("invalid status %q: must be disabled, alwaysEnabled, or scheduled", status)
 	}
-
-	// Set messages
-	if internalMsg != "" {
-		autoReply.SetInternalReplyMessage(&internalMsg)
+	if audience != "" && !slices.Contains(settingsExternalAudiences, audience) {
+		return fmt.Errorf("invalid audience %q: must be none, contactsOnly, or all", audience)
 	}
-	if externalMsg != "" {
-		autoReply.SetExternalReplyMessage(&externalMsg)
+	autoReply := &settingsAutoReply{
+		Status:               status,
+		InternalReplyMessage: internalMsg,
+		ExternalReplyMessage: externalMsg,
+		ExternalAudience:     audience,
 	}
-
-	// Set external audience
-	switch audience {
-	case "none":
-		a := models.NONE_EXTERNALAUDIENCESCOPE
-		autoReply.SetExternalAudience(&a)
-	case "contactsOnly":
-		a := models.CONTACTSONLY_EXTERNALAUDIENCESCOPE
-		autoReply.SetExternalAudience(&a)
-	case "all":
-		a := models.ALL_EXTERNALAUDIENCESCOPE
-		autoReply.SetExternalAudience(&a)
-	default:
-		if audience != "" {
-			return fmt.Errorf("invalid audience %q: must be none, contactsOnly, or all", audience)
-		}
-	}
-
-	// Set scheduled times
 	if startTime != "" {
-		startDt := models.NewDateTimeTimeZone()
-		startDt.SetDateTime(&startTime)
-		utc := graphTimeZoneUTC
-		startDt.SetTimeZone(&utc)
-		autoReply.SetScheduledStartDateTime(startDt)
+		autoReply.ScheduledStartDateTime = &wireDateTimeTimeZone{DateTime: startTime, TimeZone: graphTimeZoneUTC}
 	}
 	if endTime != "" {
-		endDt := models.NewDateTimeTimeZone()
-		endDt.SetDateTime(&endTime)
-		utc := graphTimeZoneUTC
-		endDt.SetTimeZone(&utc)
-		autoReply.SetScheduledEndDateTime(endDt)
+		autoReply.ScheduledEndDateTime = &wireDateTimeTimeZone{DateTime: endTime, TimeZone: graphTimeZoneUTC}
 	}
 
-	settings := models.NewMailboxSettings()
-	settings.SetAutomaticRepliesSetting(autoReply)
-
-	_, err := c.targetUser(target).MailboxSettings().Patch(ctx, settings, nil)
-	if err != nil {
+	body := settingsMailbox{AutomaticRepliesSetting: autoReply}
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPatch, path: userPath(target, "mailboxSettings"), body: body}, nil); err != nil {
 		return settingsError("updating auto-reply settings", target, err)
 	}
 	return nil
