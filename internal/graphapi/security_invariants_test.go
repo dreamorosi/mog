@@ -24,6 +24,7 @@ var mutatingVerbs = map[string]bool{
 var readOnlyMutationException = map[string]bool{
 	"FindMeetingTimes": true, // POST /me/findMeetingTimes is a read-only query
 	"GetSchedule":      true, // POST /me/calendar/getSchedule is a read-only free/busy query
+	"GetMessagesBatch": true, // POST /$batch carries only GET message reads
 }
 
 // TestEveryMutationIsGuarded is a security invariant: every *Client method that

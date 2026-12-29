@@ -29,7 +29,7 @@ func TestCreateReplyDraftRoutesFormatsAndPreservesHistory(t *testing.T) {
 		{
 			name:     "plain reply in own mailbox",
 			content:  "Thanks",
-			basePath: meBuilderPath,
+			basePath: mailMePath,
 			action:   "createReply",
 		},
 		{
@@ -44,7 +44,7 @@ func TestCreateReplyDraftRoutesFormatsAndPreservesHistory(t *testing.T) {
 			name:     "HTML reply in own mailbox",
 			html:     true,
 			content:  "<p>Thanks</p>",
-			basePath: meBuilderPath,
+			basePath: mailMePath,
 			action:   "createReply",
 		},
 		{
@@ -204,9 +204,9 @@ func TestCreateReplyDraftFetchesGeneratedHTMLWhenActionOmitsBody(t *testing.T) {
 		t.Fatalf("CreateReplyDraft: %v", err)
 	}
 	wantRequests := []string{
-		"POST " + meBuilderPath + "/messages/AAA/createReply",
-		"GET " + meBuilderPath + "/messages/draft-id",
-		"PATCH " + meBuilderPath + "/messages/draft-id",
+		"POST " + mailMePath + "/messages/AAA/createReply",
+		"GET " + mailMePath + "/messages/draft-id",
+		"PATCH " + mailMePath + "/messages/draft-id",
 	}
 	if strings.Join(requests, "\n") != strings.Join(wantRequests, "\n") {
 		t.Fatalf("request order:\n%s\nwant:\n%s", strings.Join(requests, "\n"), strings.Join(wantRequests, "\n"))

@@ -4,35 +4,46 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
-
-	abstractions "github.com/microsoft/kiota-abstractions-go"
-	"github.com/microsoftgraph/msgraph-sdk-go/models/odataerrors"
 )
 
-// attachmentValueTemplate addresses the raw contents of one message attachment.
-// The SDK generates a $value builder for messages but not for their
-// attachments, so the request is assembled from the attachment builder's path
-// parameters. Reusing those parameters keeps /me and delegated /users/{id}
-// routing identical to the metadata request that precedes it.
-const attachmentValueTemplate = "{+baseurl}/users/{user%2Did}/messages/{message%2Did}/attachments/{attachment%2Did}/$value"
-
-// rawAttachmentContent fetches an attachment's $value. For an item attachment
-// Graph returns MIME for a message, a vCard for a contact and iCalendar for an
-// event.
-func (c *Client) rawAttachmentContent(ctx context.Context, pathParameters map[string]string) ([]byte, error) {
-	info := abstractions.NewRequestInformationWithMethodAndUrlTemplateAndPathParameters(
-		abstractions.GET, attachmentValueTemplate, pathParameters)
-	errorMapping := abstractions.ErrorMappings{
-		"XXX": odataerrors.CreateODataErrorFromDiscriminatorValue,
-	}
-	res, err := c.inner.GetAdapter().SendPrimitive(ctx, info, "[]byte", errorMapping)
+// rawAttachmentContent fetches the $value of the attachment at path. For an
+// item attachment Graph returns MIME for a message, a vCard for a contact and
+// iCalendar for an event. The read stops one byte past maxAttachmentBytes so
+// the caller's size check still reports an oversized attachment.
+func (c *Client) rawAttachmentContent(ctx context.Context, path string) ([]byte, error) {
+	// No Accept header was sent for this request before; */* is the same.
+	content, err := c.mailRawValue(ctx, path+"/$value", "*/*", maxAttachmentBytes+1)
 	if err != nil {
 		return nil, err
 	}
-	content, _ := res.([]byte)
 	if len(content) == 0 {
 		return nil, fmt.Errorf("graph returned no content for the attachment")
+	}
+	return content, nil
+}
+
+// mailRawValue GETs a non-JSON resource and reads at most limit bytes of it,
+// or all of it when limit is negative.
+func (c *Client) mailRawValue(ctx context.Context, path, accept string, limit int64) ([]byte, error) {
+	resp, err := c.rest.send(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   path,
+		header: http.Header{"Accept": {accept}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	var body io.Reader = resp.Body
+	if limit >= 0 {
+		body = io.LimitReader(resp.Body, limit)
+	}
+	content, err := io.ReadAll(body)
+	if err != nil {
+		return nil, fmt.Errorf("reading Graph response: %w", err)
 	}
 	return content, nil
 }
@@ -71,7 +82,7 @@ func (c *Client) GetMessageMIME(ctx context.Context, target, messageID string) (
 	if err := validateID(messageID, "message ID"); err != nil {
 		return nil, err
 	}
-	content, err := c.targetUser(target).Messages().ByMessageId(messageID).Content().Get(ctx, nil)
+	content, err := c.mailRawValue(ctx, userPath(target, "messages", messageID)+"/$value", "application/octet-stream, application/json", -1)
 	if err != nil {
 		return nil, sharedMailboxReadError("exporting message", target, err)
 	}

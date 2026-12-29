@@ -2,13 +2,13 @@ package graphapi
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
-
-	graphcore "github.com/microsoftgraph/msgraph-sdk-go-core"
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"strings"
 )
 
 // maxBatchMessages is Graph's per-$batch request limit.
@@ -37,49 +37,66 @@ func (c *Client) GetMessagesBatch(ctx context.Context, target string, ids []stri
 		return nil, err
 	}
 
-	adapter := c.inner.GetAdapter()
-	batch := graphcore.NewBatchRequest(adapter)
-	cfg := &users.ItemMessagesMessageItemRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMessagesMessageItemRequestBuilderGetQueryParameters{
-			Select: messageDetailSelect,
-		},
+	headers := map[string]string{"accept": "application/json"}
+	var prefer []string
+	if preference != MessageBodyDefault {
+		prefer = append(prefer, preferenceValue)
 	}
+	if c.immutableIDs {
+		prefer = append(prefer, immutableIDPreference)
+	}
+	if len(prefer) > 0 {
+		headers["prefer"] = strings.Join(prefer, ",")
+	}
+	query := "?%24select=" + strings.Join(messageDetailSelect, ",")
 
 	// Preserve request order and map each step id back to its result.
+	steps := make([]mailBatchStep, 0, len(ids))
 	stepIDs := make([]string, 0, len(ids))
 	for _, id := range ids {
-		reqInfo, err := c.targetUser(target).Messages().ByMessageId(id).ToGetRequestInformation(ctx, cfg)
-		if err != nil {
-			return nil, fmt.Errorf("building batch request: %w", err)
-		}
-		if preference != MessageBodyDefault {
-			reqInfo.Headers.Add(preferHeader, preferenceValue)
-		}
-		if c.immutableIDs {
-			reqInfo.Headers.Add(preferHeader, immutableIDPreference)
-		}
-		item, err := batch.AddBatchRequestStep(*reqInfo)
+		stepID, err := mailBatchStepID()
 		if err != nil {
 			return nil, fmt.Errorf("adding batch step: %w", err)
 		}
-		stepIDs = append(stepIDs, *item.GetId())
+		steps = append(steps, mailBatchStep{
+			ID:        stepID,
+			Method:    http.MethodGet,
+			URL:       userPath(target, "messages", id) + query,
+			Headers:   headers,
+			DependsOn: []string{},
+		})
+		stepIDs = append(stepIDs, stepID)
 	}
 
-	resp, err := batch.Send(ctx, adapter)
+	var resp *mailBatchResponse
+	err = c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   "/$batch",
+		body:   mailBatchRequest{Requests: steps},
+	}, &resp)
 	if err != nil {
 		return nil, fmt.Errorf("sending batch request: %w", err)
+	}
+	responses := make(map[string]*mailBatchItemResponse)
+	if resp != nil {
+		for i := range resp.Responses {
+			item := &resp.Responses[i]
+			if _, seen := responses[item.ID]; !seen {
+				responses[item.ID] = item
+			}
+		}
 	}
 
 	out := make([]MailMessage, 0, len(stepIDs))
 	for i, stepID := range stepIDs {
 		msgID := ids[i]
-		item := resp.GetResponseById(stepID)
-		if item == nil || item.GetStatus() == nil {
+		item := responses[stepID]
+		if item == nil || item.Status == nil {
 			return nil, fmt.Errorf("batch message %q (%s): missing response status", msgID, stepID)
 		}
-		status := int(*item.GetStatus())
+		status := int(*item.Status)
 		if status == http.StatusTooManyRequests {
-			if retryAfter := batchResponseHeader(item.GetHeaders(), "Retry-After"); len(retryAfter) > 0 && retryAfter[0] != "" {
+			if retryAfter := batchResponseHeader(item.Headers, "Retry-After"); len(retryAfter) > 0 && retryAfter[0] != "" {
 				return nil, fmt.Errorf("batch message %q throttled (HTTP %d, Retry-After: %s)", msgID, status, retryAfter[0])
 			}
 			return nil, fmt.Errorf("batch message %q throttled (HTTP %d)", msgID, status)
@@ -100,16 +117,18 @@ func (c *Client) GetMessagesBatch(ctx context.Context, target string, ids []stri
 			continue // best-effort: skip ids that failed (not found / no access)
 		}
 		if preference != MessageBodyDefault {
-			if err := verifyPreferenceApplied(batchResponseHeader(item.GetHeaders(), preferenceAppliedHeader), preference); err != nil {
+			if err := verifyPreferenceApplied(batchResponseHeader(item.Headers, preferenceAppliedHeader), preference); err != nil {
 				return nil, fmt.Errorf("batch message %q: %w", stepID, err)
 			}
 		}
-		msg, err := graphcore.GetBatchResponseById[models.Messageable](resp, stepID, models.CreateMessageFromDiscriminatorValue)
-		if err != nil {
-			return nil, fmt.Errorf("batch message %q: %w", stepID, err)
+		var msg mailWireMessage
+		if len(item.Body) > 0 {
+			if err := json.Unmarshal(item.Body, &msg); err != nil {
+				return nil, fmt.Errorf("batch message %q: %w", stepID, err)
+			}
 		}
-		m := convertMessage(msg)
-		fillBody(&m, msg)
+		m := mailMessageFromWire(&msg)
+		fillBody(&m, &msg)
 		if err := verifyMessageBody(&m, preference); err != nil {
 			return nil, fmt.Errorf("batch message %q: %w", stepID, err)
 		}
@@ -119,6 +138,44 @@ func (c *Client) GetMessagesBatch(ctx context.Context, target string, ids []stri
 		return nil, fmt.Errorf("no messages returned (all %d ids failed or were not found)", len(ids))
 	}
 	return out, nil
+}
+
+// The $batch JSON, in the shape the Graph SDK's batch request sent: header
+// names in lower case, a null body and an empty dependsOn on each step.
+type mailBatchRequest struct {
+	Requests []mailBatchStep `json:"requests"`
+}
+
+type mailBatchStep struct {
+	ID        string            `json:"id"`
+	Method    string            `json:"method"`
+	URL       string            `json:"url"`
+	Headers   map[string]string `json:"headers"`
+	Body      any               `json:"body"`
+	DependsOn []string          `json:"dependsOn"`
+}
+
+type mailBatchResponse struct {
+	Responses []mailBatchItemResponse `json:"responses"`
+}
+
+type mailBatchItemResponse struct {
+	ID      string            `json:"id"`
+	Status  *int32            `json:"status"`
+	Headers map[string]string `json:"headers"`
+	Body    json.RawMessage   `json:"body"`
+}
+
+// mailBatchStepID returns a random version 4 UUID, the step ID form the SDK
+// used.
+func mailBatchStepID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
 // ListThread returns every message in a conversation, oldest first. The
@@ -200,19 +257,16 @@ func (c *Client) ListCompleteThread(
 	if preference != MessageBodyDefault {
 		selectFields = []string{"id"}
 	}
-	pageTop := completeThreadPageSize
-	query := &users.ItemMessagesRequestBuilderGetQueryParameters{
-		Top:    &pageTop,
-		Filter: &filter,
-		Select: selectFields,
-	}
-	raw, err := c.collectUserMessagePages(ctx, target, completeThreadPageSize, true, query)
+	query := url.Values{}
+	query.Set("$filter", filter)
+	query.Set("$select", strings.Join(selectFields, ","))
+	raw, err := c.collectUserMessagePages(ctx, target, "", completeThreadPageSize, true, query)
 	if err != nil {
 		return nil, fmt.Errorf("listing complete thread: %w", err)
 	}
 	metadata := make([]MailMessage, 0, len(raw))
-	for _, message := range raw {
-		metadata = append(metadata, convertMessage(message))
+	for i := range raw {
+		metadata = append(metadata, mailMessageFromWire(&raw[i]))
 	}
 	if preference == MessageBodyDefault {
 		return completeThreadMessages(conversationID, metadata)

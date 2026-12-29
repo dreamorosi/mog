@@ -3,9 +3,7 @@ package graphapi
 import (
 	"context"
 	"fmt"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"net/http"
 )
 
 // ForwardOptions carries the recipients and comment for a forward, whether it
@@ -19,7 +17,7 @@ type ForwardOptions struct {
 }
 
 type forwardRecipientLists struct {
-	to, cc, bcc []models.Recipientable
+	to, cc, bcc []wireRecipient
 }
 
 func (r forwardRecipientLists) copied() bool {
@@ -32,13 +30,13 @@ func forwardRecipients(opts *ForwardOptions) (forwardRecipientLists, error) {
 		return lists, fmt.Errorf("forward options are required")
 	}
 	var err error
-	if lists.to, err = makeRecipients(opts.To); err != nil {
+	if lists.to, err = newWireRecipients(opts.To); err != nil {
 		return lists, fmt.Errorf("invalid forward recipient: %w", err)
 	}
-	if lists.cc, err = makeRecipients(opts.Cc); err != nil {
+	if lists.cc, err = newWireRecipients(opts.Cc); err != nil {
 		return lists, fmt.Errorf("invalid forward cc recipient: %w", err)
 	}
-	if lists.bcc, err = makeRecipients(opts.Bcc); err != nil {
+	if lists.bcc, err = newWireRecipients(opts.Bcc); err != nil {
 		return lists, fmt.Errorf("invalid forward bcc recipient: %w", err)
 	}
 	return lists, nil
@@ -47,13 +45,13 @@ func forwardRecipients(opts *ForwardOptions) (forwardRecipientLists, error) {
 // forwardRecipientMessage carries the recipients inside the message payload,
 // which is where Graph's documented forward examples put them once a message
 // object is present at all.
-func forwardRecipientMessage(message models.Messageable, recipients forwardRecipientLists) models.Messageable {
-	message.SetToRecipients(recipients.to)
+func forwardRecipientMessage(message *mailWireMessageWrite, recipients forwardRecipientLists) *mailWireMessageWrite {
+	message.ToRecipients = mailRecipientList(recipients.to)
 	if len(recipients.cc) > 0 {
-		message.SetCcRecipients(recipients.cc)
+		message.CcRecipients = mailRecipientList(recipients.cc)
 	}
 	if len(recipients.bcc) > 0 {
-		message.SetBccRecipients(recipients.bcc)
+		message.BccRecipients = mailRecipientList(recipients.bcc)
 	}
 	return message
 }
@@ -77,19 +75,23 @@ func (c *Client) ForwardMessage(ctx context.Context, target, messageID string, o
 	if !opts.IsHTML {
 		comment = plainTextHTML(comment)
 	}
-	body := users.NewItemMessagesItemForwardPostRequestBody()
+	var body mailWireActionBody
 	switch {
 	case opts.IsHTML:
-		body.SetMessage(forwardRecipientMessage(htmlMessageBody(comment), recipients))
+		body.Message = forwardRecipientMessage(htmlMessageBody(comment), recipients)
 	case recipients.copied():
-		body.SetComment(&comment)
-		body.SetMessage(forwardRecipientMessage(models.NewMessage(), recipients))
+		body.Comment = &comment
+		body.Message = forwardRecipientMessage(newMailWireMessageWrite(), recipients)
 	default:
-		body.SetComment(&comment)
-		body.SetToRecipients(recipients.to)
+		body.Comment = &comment
+		body.ToRecipients = mailRecipientList(recipients.to)
 	}
 
-	err = c.targetUser(target).Messages().ByMessageId(messageID).Forward().Post(ctx, body, nil)
+	err = c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   userPath(target, "messages", messageID, "forward"),
+		body:   body,
+	}, nil)
 	if err != nil {
 		if target != "" {
 			return sharedMailboxError("forward", target, replyGrantHint, err)
@@ -119,20 +121,24 @@ func (c *Client) CreateForwardDraft(ctx context.Context, target, messageID strin
 		return nil, err
 	}
 
-	body := users.NewItemMessagesItemCreateForwardPostRequestBody()
-	body.SetMessage(forwardRecipientMessage(models.NewMessage(), recipients))
+	body := mailWireActionBody{Message: forwardRecipientMessage(newMailWireMessageWrite(), recipients)}
 	if !opts.IsHTML {
 		comment := plainTextHTML(opts.Comment)
-		body.SetComment(&comment)
+		body.Comment = &comment
 	}
-	result, err := c.targetUser(target).Messages().ByMessageId(messageID).CreateForward().Post(ctx, body, nil)
+	var result *mailWireMessage
+	err = c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   userPath(target, "messages", messageID, "createForward"),
+		body:   body,
+	}, &result)
 	if err != nil {
 		return nil, c.replyDraftError("creating forward draft", target, err)
 	}
 	if result == nil {
 		return nil, fmt.Errorf("creating forward draft: Graph returned no draft")
 	}
-	draftID := derefStr(result.GetId())
+	draftID := result.ID
 	if draftID == "" {
 		return nil, fmt.Errorf("creating forward draft: Graph returned a draft without an ID")
 	}

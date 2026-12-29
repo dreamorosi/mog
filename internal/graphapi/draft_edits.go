@@ -3,9 +3,8 @@ package graphapi
 import (
 	"context"
 	"fmt"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"net/http"
+	"net/url"
 )
 
 // AttachToDraft adds a file attachment to an existing draft in the target
@@ -26,12 +25,7 @@ func (c *Client) AttachToDraft(ctx context.Context, target, draftID, name, conte
 		return nil, err
 	}
 
-	att := models.NewFileAttachment()
-	att.SetName(&name)
-	att.SetContentType(&contentType)
-	att.SetContentBytes(content)
-
-	created, err := c.targetUser(target).Messages().ByMessageId(draftID).Attachments().Post(ctx, att, nil)
+	created, err := c.postDraftAttachment(ctx, target, draftID, newMailFileAttachment(name, contentType, content))
 	if err != nil {
 		if target != "" {
 			return nil, sharedMailboxDraftError("attaching file to draft", target, err)
@@ -39,23 +33,15 @@ func (c *Client) AttachToDraft(ctx context.Context, target, draftID, name, conte
 		return nil, fmt.Errorf("attaching file to draft: %w", err)
 	}
 
-	if created == nil || derefStr(created.GetId()) == "" {
+	if created == nil || created.ID == "" {
 		return nil, fmt.Errorf("attaching file to draft: Graph returned no attachment ID")
 	}
-	result := Attachment{}
-	if created.GetId() != nil {
-		result.ID = *created.GetId()
-	}
-	if created.GetName() != nil {
-		result.Name = *created.GetName()
-	}
-	if created.GetContentType() != nil {
-		result.ContentType = *created.GetContentType()
-	}
-	if created.GetSize() != nil {
-		result.Size = *created.GetSize()
-	}
-	return &result, nil
+	return &Attachment{
+		ID:          created.ID,
+		Name:        created.Name,
+		ContentType: created.ContentType,
+		Size:        created.Size,
+	}, nil
 }
 
 // DraftRecipients carries the recipient lists an UpdateDraft call replaces. A
@@ -97,49 +83,41 @@ func (c *Client) UpdateDraft(ctx context.Context, target, draftID string, recipi
 	if content.IsHTML && content.Body == nil {
 		return fmt.Errorf("an HTML body type needs a body to apply to")
 	}
-	patch := models.NewMessage()
+	patch := newMailWireMessageWrite()
 	if recipients.To != nil {
-		r, err := makeRecipients(recipients.To)
+		r, err := newWireRecipients(recipients.To)
 		if err != nil {
 			return fmt.Errorf("invalid to recipient: %w", err)
 		}
-		patch.SetToRecipients(r)
+		patch.ToRecipients = mailRecipientList(r)
 	}
 	if recipients.CC != nil {
-		r, err := makeRecipients(recipients.CC)
+		r, err := newWireRecipients(recipients.CC)
 		if err != nil {
 			return fmt.Errorf("invalid cc recipient: %w", err)
 		}
-		patch.SetCcRecipients(r)
+		patch.CcRecipients = mailRecipientList(r)
 	}
 	if recipients.BCC != nil {
-		r, err := makeRecipients(recipients.BCC)
+		r, err := newWireRecipients(recipients.BCC)
 		if err != nil {
 			return fmt.Errorf("invalid bcc recipient: %w", err)
 		}
-		patch.SetBccRecipients(r)
+		patch.BccRecipients = mailRecipientList(r)
 	}
 
 	if content.Subject != nil {
 		subject := *content.Subject
-		patch.SetSubject(&subject)
+		patch.Subject = &subject
 	}
 	if content.Body != nil {
-		body := models.NewItemBody()
-		text := *content.Body
-		bodyType := models.TEXT_BODYTYPE
-		if content.IsHTML {
-			bodyType = models.HTML_BODYTYPE
-		}
-		body.SetContent(&text)
-		body.SetContentType(&bodyType)
-		patch.SetBody(body)
+		patch.Body = mailBody(*content.Body, content.IsHTML)
 	}
 
 	if err := c.requireDraft(ctx, target, draftID); err != nil {
 		return err
 	}
-	if _, err := c.targetUser(target).Messages().ByMessageId(draftID).Patch(ctx, patch, nil); err != nil {
+	if err := c.patchMessage(ctx, target, draftID, patch); err != nil {
 		if target != "" {
 			return sharedMailboxDraftError("updating draft", target, err)
 		}
@@ -151,13 +129,16 @@ func (c *Client) UpdateDraft(ctx context.Context, target, draftID string, recipi
 // requireDraft avoids modifying a received or already-sent message. Graph also
 // rejects recipient updates if the message is sent after this read.
 func (c *Client) requireDraft(ctx context.Context, target, draftID string) error {
-	message, err := c.targetUser(target).Messages().ByMessageId(draftID).Get(ctx, &users.ItemMessagesMessageItemRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMessagesMessageItemRequestBuilderGetQueryParameters{Select: []string{"isDraft"}},
-	})
+	var message *mailWireMessage
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "messages", draftID),
+		query:  url.Values{"$select": {"isDraft"}},
+	}, &message)
 	if err != nil {
 		return sharedMailboxReadError("checking draft", target, err)
 	}
-	if message == nil || message.GetIsDraft() == nil || !*message.GetIsDraft() {
+	if message == nil || !message.IsDraft {
 		return fmt.Errorf("message %s is not a draft: pass the ID of a draft, as listed by mail drafts list, not the ID of a received or sent message", draftID)
 	}
 	return nil

@@ -1,18 +1,18 @@
 package graphapi
 
-import abs "github.com/microsoft/kiota-abstractions-go"
+import "net/http"
 
 const immutableIDPreference = `IdType="ImmutableId"`
 
-func (c *Client) messageIDHeaders(
-	headers *abs.RequestHeaders,
-) *abs.RequestHeaders {
+// immutableIDHeader adds the immutable-ID preference to header when the
+// client is configured for it. A nil header is allocated only when needed.
+func (c *Client) immutableIDHeader(header http.Header) http.Header {
 	if !c.immutableIDs {
-		return headers
+		return header
 	}
-	if headers == nil {
-		headers = abs.NewRequestHeaders()
+	if header == nil {
+		header = http.Header{}
 	}
-	headers.Add(preferHeader, immutableIDPreference)
-	return headers
+	header.Add(preferHeader, immutableIDPreference)
+	return header
 }

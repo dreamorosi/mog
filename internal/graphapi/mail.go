@@ -2,19 +2,13 @@ package graphapi
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strings"
-	"time"
-
-	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
-	"github.com/microsoft/kiota-abstractions-go/serialization"
-	msgraphsdk "github.com/microsoftgraph/msgraph-sdk-go"
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 var (
@@ -41,6 +35,11 @@ var safeEmailPattern = regexp.MustCompile(`^[a-zA-Z0-9._%+\-'#]+@[a-zA-Z0-9.\-]+
 // maxAttachmentBytes is the hard limit for attachment downloads (50 MB).
 // Applied in the API layer so oversized content is rejected before reaching callers.
 const maxAttachmentBytes = 50 << 20
+
+// maxAttachmentResponseBytes bounds the JSON response carrying an
+// attachment's base64 contentBytes. It leaves room past maxAttachmentBytes so
+// that DownloadAttachment's own size check reports an oversized attachment.
+var maxAttachmentResponseBytes = base64.StdEncoding.EncodedLen(maxAttachmentBytes) + 1<<20
 
 // MaxSendMailRequestBytes is Microsoft Graph's ~4 MB limit on the serialized
 // JSON sendMail request body (4 MiB), including base64-encoded attachments
@@ -157,22 +156,20 @@ func (c *Client) ListMessages(ctx context.Context, target string, opts *ListMess
 		return nil, fmt.Errorf("invalid orderBy value: %q", orderBy)
 	}
 
-	queryParams := &users.ItemMessagesRequestBuilderGetQueryParameters{
-		Top: &top,
-	}
+	query := url.Values{}
 	// Microsoft Graph does not support $orderBy combined with $search, an
 	// inferenceClassification filter, or a conversationId filter ("restriction or
 	// sort order is too complex"). Explicit classification ordering is rejected
 	// above; search and conversation callers retain their existing semantics.
 	skipOrderBy := opts.Search != "" || hasInferenceClassification || strings.Contains(opts.Filter, "conversationId")
 	if !skipOrderBy {
-		queryParams.Orderby = []string{orderBy}
+		query.Set("$orderby", orderBy)
 	}
 	if opts.Filter != "" {
-		queryParams.Filter = &opts.Filter
+		query.Set("$filter", opts.Filter)
 	}
 	if opts.Search != "" {
-		queryParams.Search = &opts.Search
+		query.Set("$search", opts.Search)
 	}
 	if len(opts.Select) > 0 {
 		for _, f := range opts.Select {
@@ -180,84 +177,28 @@ func (c *Client) ListMessages(ctx context.Context, target string, opts *ListMess
 				return nil, fmt.Errorf("invalid select field: %q", f)
 			}
 		}
-		queryParams.Select = append([]string(nil), opts.Select...)
+		query.Set("$select", strings.Join(opts.Select, ","))
 	} else {
-		queryParams.Select = []string{
+		query.Set("$select", strings.Join([]string{
 			"id", "subject", "from", "toRecipients", "ccRecipients",
 			"bccRecipients", "replyTo", "receivedDateTime", "isRead",
 			"hasAttachments", "bodyPreview", "categories", "conversationId",
 			"internetMessageId", "createdDateTime", "lastModifiedDateTime",
-		}
+		}, ","))
 	}
 
 	if opts.FolderID != "" {
 		if err := validateID(opts.FolderID, "folder ID"); err != nil {
 			return nil, err
 		}
-		folderQueryParams := &users.ItemMailFoldersItemMessagesRequestBuilderGetQueryParameters{
-			Top:    &top,
-			Select: queryParams.Select,
-		}
-		if !skipOrderBy {
-			folderQueryParams.Orderby = []string{orderBy}
-		}
-		if opts.Filter != "" {
-			folderQueryParams.Filter = &opts.Filter
-		}
-		if opts.Search != "" {
-			folderQueryParams.Search = &opts.Search
-		}
-		messages, err := collectMessagePages(ctx, top,
-			func(ctx context.Context, pageTop int32) (messagePage, error) {
-				folderQueryParams.Top = &pageTop
-				resp, err := c.targetUser(target).MailFolders().ByMailFolderId(opts.FolderID).Messages().Get(ctx, &users.ItemMailFoldersItemMessagesRequestBuilderGetRequestConfiguration{
-					Headers:         c.messageIDHeaders(nil),
-					QueryParameters: folderQueryParams,
-				})
-				if err != nil {
-					return messagePage{}, err
-				}
-				if resp == nil {
-					return messagePage{}, errNilMessageResponse
-				}
-				return messagePage{Values: resp.GetValue(), NextLink: derefStr(resp.GetOdataNextLink())}, nil
-			},
-			func(ctx context.Context, nextLink string, _ int32) (messagePage, error) {
-				if err := validateGraphContinuation(nextLink, graphContinuationScope{
-					host:           defaultGraphAPIHost,
-					collectionPath: graphUserCollectionPath(target, "mailFolders/"+url.PathEscape(opts.FolderID)+"/messages"),
-				}); err != nil {
-					return messagePage{}, err
-				}
-				resp, err := users.NewItemMailFoldersItemMessagesRequestBuilder(nextLink, c.inner.GetAdapter()).Get(ctx, &users.ItemMailFoldersItemMessagesRequestBuilderGetRequestConfiguration{
-					Headers: c.messageIDHeaders(nil),
-				})
-				if err != nil {
-					return messagePage{}, err
-				}
-				if resp == nil {
-					return messagePage{}, errNilMessageResponse
-				}
-				return messagePage{Values: resp.GetValue(), NextLink: derefStr(resp.GetOdataNextLink())}, nil
-			},
-		)
-		if err != nil {
-			return nil, fmt.Errorf("listing messages: %w", err)
-		}
-		result := make([]MailMessage, 0, len(messages))
-		for _, msg := range messages {
-			result = append(result, convertMessage(msg))
-		}
-		return result, nil
 	}
-
-	messages, err := c.collectUserMessagePages(ctx, target, top, false, queryParams)
+	messages, err := c.collectUserMessagePages(ctx, target, opts.FolderID, top, false, query)
 	if err != nil {
 		return nil, fmt.Errorf("listing messages: %w", err)
 	}
 	result := make([]MailMessage, 0, len(messages))
-	for _, msg := range messages {
-		result = append(result, convertMessage(msg))
+	for i := range messages {
+		result = append(result, mailMessageFromWire(&messages[i]))
 	}
 	return result, nil
 }
@@ -268,24 +209,27 @@ func (c *Client) GetMessage(ctx context.Context, target, messageID string, prefe
 	if err := validateID(messageID, "message ID"); err != nil {
 		return nil, err
 	}
-	headers, options, contract, err := newMessageBodyResponseContract(preference)
+	header, err := mailBodyPreferenceHeader(preference)
 	if err != nil {
 		return nil, err
 	}
-	msg, err := c.targetUser(target).Messages().ByMessageId(messageID).Get(ctx, &users.ItemMessagesMessageItemRequestBuilderGetRequestConfiguration{
-		Headers: c.messageIDHeaders(headers),
-		Options: options,
-		QueryParameters: &users.ItemMessagesMessageItemRequestBuilderGetQueryParameters{
-			Select: messageDetailSelect,
-		},
-	})
+	var msg *mailWireMessage
+	responseHeader, err := c.mailDoWithHeaders(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "messages", messageID),
+		query:  url.Values{"$select": {strings.Join(messageDetailSelect, ",")}},
+		header: c.immutableIDHeader(header),
+	}, &msg)
 	if err != nil {
 		return nil, fmt.Errorf("getting message: %w", err)
 	}
-	if err := contract.verify(); err != nil {
+	if err := verifyPreferenceApplied(responseHeader.Values(preferenceAppliedHeader), preference); err != nil {
 		return nil, fmt.Errorf("getting message: %w", err)
 	}
-	m := convertMessage(msg)
+	if msg == nil {
+		return nil, fmt.Errorf("getting message: %w", errNilMessageResponse)
+	}
+	m := mailMessageFromWire(msg)
 	fillBody(&m, msg)
 	if err := verifyMessageBody(&m, preference); err != nil {
 		return nil, fmt.Errorf("getting message: %w", err)
@@ -341,53 +285,46 @@ func (c *Client) ValidateSendMessage(opts *SendMessageOptions) error {
 	return err
 }
 
-func (c *Client) buildAndValidateSendMailBody(opts *SendMessageOptions) (users.ItemSendMailPostRequestBodyable, error) {
+// buildAndValidateSendMailBody returns the JSON sendMail request body, which
+// is what SendMessage sends and what the size limit is measured on.
+func (c *Client) buildAndValidateSendMailBody(opts *SendMessageOptions) ([]byte, error) {
 	if opts == nil {
 		return nil, fmt.Errorf("send options are required")
 	}
-	subject, body := opts.Subject, opts.Body
-	msg := models.NewMessage()
-	msg.SetSubject(&subject)
+	subject := opts.Subject
+	msg := newMailWireMessageWrite()
+	msg.Subject = &subject
 
 	if opts.ReadReceipt {
 		readReceipt := true
-		msg.SetIsReadReceiptRequested(&readReceipt)
+		msg.IsReadReceiptRequested = &readReceipt
 	}
 
-	bodyObj := models.NewItemBody()
-	bodyObj.SetContent(&body)
-	if opts.IsHTML {
-		html := models.HTML_BODYTYPE
-		bodyObj.SetContentType(&html)
-	} else {
-		text := models.TEXT_BODYTYPE
-		bodyObj.SetContentType(&text)
-	}
-	msg.SetBody(bodyObj)
+	msg.Body = mailBody(opts.Body, opts.IsHTML)
 
-	toR, err := makeRecipients(opts.To)
+	toR, err := newWireRecipients(opts.To)
 	if err != nil {
 		return nil, fmt.Errorf("invalid to recipient: %w", err)
 	}
-	msg.SetToRecipients(toR)
+	msg.ToRecipients = mailRecipientList(toR)
 	if len(opts.CC) > 0 {
-		ccR, err := makeRecipients(opts.CC)
+		ccR, err := newWireRecipients(opts.CC)
 		if err != nil {
 			return nil, fmt.Errorf("invalid cc recipient: %w", err)
 		}
-		msg.SetCcRecipients(ccR)
+		msg.CcRecipients = mailRecipientList(ccR)
 	}
 	if len(opts.BCC) > 0 {
-		bccR, err := makeRecipients(opts.BCC)
+		bccR, err := newWireRecipients(opts.BCC)
 		if err != nil {
 			return nil, fmt.Errorf("invalid bcc recipient: %w", err)
 		}
-		msg.SetBccRecipients(bccR)
+		msg.BccRecipients = mailRecipientList(bccR)
 	}
 
 	if len(opts.Attachments) > 0 {
 		var totalAttachmentBytes int
-		atts := make([]models.Attachmentable, 0, len(opts.Attachments))
+		atts := make([]mailWireFileAttachmentWrite, 0, len(opts.Attachments))
 		for _, a := range opts.Attachments {
 			if len(a.Content) >= MaxInlineAttachmentBytes {
 				return nil, fmt.Errorf("attachment %q is %d bytes; inline attachments must be under 3 MB", a.Name, len(a.Content))
@@ -396,96 +333,47 @@ func (c *Client) buildAndValidateSendMailBody(opts *SendMessageOptions) (users.I
 			if totalAttachmentBytes >= MaxInlineAttachmentBytes {
 				return nil, fmt.Errorf("total attachment size is %d bytes; inline attachments must be under 3 MB", totalAttachmentBytes)
 			}
-			fileAtt := models.NewFileAttachment()
-			odataType := "#microsoft.graph.fileAttachment"
-			fileAtt.SetOdataType(&odataType)
-			name := a.Name
-			fileAtt.SetName(&name)
-			ct := a.ContentType
-			fileAtt.SetContentType(&ct)
-			fileAtt.SetContentBytes(a.Content)
-			atts = append(atts, fileAtt)
+			atts = append(atts, newMailFileAttachment(a.Name, a.ContentType, a.Content))
 		}
-		msg.SetAttachments(atts)
+		msg.Attachments = atts
 	}
 
 	if opts.Importance != "" {
-		var imp models.Importance
 		switch opts.Importance {
-		case importanceLow:
-			imp = models.LOW_IMPORTANCE
-		case importanceNormal:
-			imp = models.NORMAL_IMPORTANCE
-		case importanceHigh:
-			imp = models.HIGH_IMPORTANCE
+		case importanceLow, importanceNormal, importanceHigh:
+			msg.Importance = opts.Importance
 		default:
 			return nil, fmt.Errorf("invalid importance: %q (must be low, normal, or high)", opts.Importance)
 		}
-		msg.SetImportance(&imp)
 	}
 
-	sendBody := users.NewItemSendMailPostRequestBody()
-	sendBody.SetMessage(msg)
-	saveToSent := true
-	sendBody.SetSaveToSentItems(&saveToSent)
-
-	payload, err := c.marshalSendMailBody(sendBody)
+	payload, _, err := encodeBody(apiRequest{body: mailWireSendMailBody{Message: msg, SaveToSentItems: true}})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("serializing sendMail request: %w", err)
 	}
 	if len(payload) >= MaxSendMailRequestBytes {
 		return nil, fmt.Errorf("sendMail request is %d bytes; total serialized request (including base64-encoded attachments and message overhead) must be under 4 MB", len(payload))
 	}
 
-	return sendBody, nil
-}
-
-func (c *Client) serializationWriterFactory() (serialization.SerializationWriterFactory, error) {
-	if c != nil && c.inner != nil && c.inner.GetAdapter() != nil {
-		if factory := c.inner.GetAdapter().GetSerializationWriterFactory(); factory != nil {
-			return factory, nil
-		}
-	}
-	adapter, err := msgraphsdk.NewGraphRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(
-		&absauth.AnonymousAuthenticationProvider{}, nil, nil, &http.Client{},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("initializing JSON serializer: %w", err)
-	}
-	return adapter.GetSerializationWriterFactory(), nil
-}
-
-func (c *Client) marshalSendMailBody(sendBody serialization.Parsable) ([]byte, error) {
-	factory, err := c.serializationWriterFactory()
-	if err != nil {
-		return nil, err
-	}
-	writer, err := factory.GetSerializationWriter("application/json")
-	if err != nil {
-		return nil, fmt.Errorf("creating JSON serializer: %w", err)
-	}
-	defer func() { _ = writer.Close() }()
-
-	if err := writer.WriteObjectValue("", sendBody); err != nil {
-		return nil, fmt.Errorf("serializing sendMail request: %w", err)
-	}
-	data, err := writer.GetSerializedContent()
-	if err != nil {
-		return nil, fmt.Errorf("reading serialized sendMail request: %w", err)
-	}
-	return data, nil
+	return payload, nil
 }
 
 func (c *Client) SendMessage(ctx context.Context, target string, opts *SendMessageOptions) error {
 	if err := c.ensureMaySend(); err != nil {
 		return err
 	}
-	sendBody, err := c.buildAndValidateSendMailBody(opts)
+	payload, err := c.buildAndValidateSendMailBody(opts)
 	if err != nil {
 		return err
 	}
 
-	if err := c.targetUser(target).SendMail().Post(ctx, sendBody, nil); err != nil {
+	err = c.rest.do(ctx, apiRequest{
+		method:      http.MethodPost,
+		path:        userPath(target, "sendMail"),
+		rawBody:     payload,
+		contentType: "application/json",
+	}, nil)
+	if err != nil {
 		if target != "" {
 			return sharedMailboxError("sending message", target, sendGrantHint, err)
 		}
@@ -687,27 +575,24 @@ func (c *Client) ReplyMessage(ctx context.Context, target, messageID string, opt
 	}
 
 	comment := opts.Body
-	var err error
 	if !opts.IsHTML {
 		comment = plainTextHTML(opts.Body)
 	}
-	if opts.ReplyAll {
-		body := users.NewItemMessagesItemReplyAllPostRequestBody()
-		if opts.IsHTML {
-			body.SetMessage(htmlMessageBody(comment))
-		} else {
-			body.SetComment(&comment)
-		}
-		err = c.targetUser(target).Messages().ByMessageId(messageID).ReplyAll().Post(ctx, body, nil)
+	var body mailWireActionBody
+	if opts.IsHTML {
+		body.Message = htmlMessageBody(comment)
 	} else {
-		body := users.NewItemMessagesItemReplyPostRequestBody()
-		if opts.IsHTML {
-			body.SetMessage(htmlMessageBody(comment))
-		} else {
-			body.SetComment(&comment)
-		}
-		err = c.targetUser(target).Messages().ByMessageId(messageID).Reply().Post(ctx, body, nil)
+		body.Comment = &comment
 	}
+	operation := "reply"
+	if opts.ReplyAll {
+		operation = "replyAll"
+	}
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   userPath(target, "messages", messageID, operation),
+		body:   body,
+	}, nil)
 	if err != nil {
 		if target != "" {
 			return sharedMailboxError(action, target, replyGrantHint, err)
@@ -735,16 +620,6 @@ func (c *Client) replyThroughDraft(ctx context.Context, target, messageID string
 	return nil
 }
 
-func htmlMessageBody(content string) models.Messageable {
-	message := models.NewMessage()
-	body := models.NewItemBody()
-	body.SetContent(&content)
-	html := models.HTML_BODYTYPE
-	body.SetContentType(&html)
-	message.SetBody(body)
-	return message
-}
-
 const moveGrantHint = "Moving messages in another mailbox needs the Mail.ReadWrite.Shared scope " +
 	"(sign in again with --scope Mail.ReadWrite.Shared) and Full Access on that mailbox in " +
 	"Exchange. The message ID and destination folder must both belong to that mailbox"
@@ -765,28 +640,27 @@ func (c *Client) MoveMessage(
 	if err := validateID(folderID, "folder ID"); err != nil {
 		return nil, err
 	}
-	body := users.NewItemMessagesItemMovePostRequestBody()
-	body.SetDestinationId(&folderID)
-
-	moved, err := c.targetUser(target).Messages().ByMessageId(messageID).Move().Post(
-		ctx,
-		body,
-		&users.ItemMessagesItemMoveRequestBuilderPostRequestConfiguration{
-			Headers: c.messageIDHeaders(nil),
-		},
-	)
+	var moved *mailWireMessage
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   userPath(target, "messages", messageID, "move"),
+		header: c.immutableIDHeader(nil),
+		body: struct {
+			DestinationID string `json:"DestinationId"`
+		}{folderID},
+	}, &moved)
 	if err != nil {
 		if target != "" {
 			return nil, sharedMailboxItemError("moving message", target, moveGrantHint, err)
 		}
 		return nil, fmt.Errorf("move message: %w", err)
 	}
-	if moved == nil || moved.GetId() == nil || *moved.GetId() == "" {
+	if moved == nil || moved.ID == "" {
 		return nil, fmt.Errorf("move message: %w", errNilMessageResponse)
 	}
 	return &MoveMessageReceipt{
 		SourceID: messageID,
-		ID:       *moved.GetId(),
+		ID:       moved.ID,
 		Status:   "succeeded",
 		Code:     "move_succeeded",
 	}, nil
@@ -806,7 +680,7 @@ func (c *Client) DeleteMessage(ctx context.Context, target, messageID string) er
 	if err := validateID(messageID, "message ID"); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Messages().ByMessageId(messageID).Delete(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "messages", messageID)}, nil)
 	if err != nil {
 		if target != "" {
 			return sharedMailboxItemError("deleting message", target, deleteGrantHint, err)
@@ -825,14 +699,26 @@ func (c *Client) MarkMessage(ctx context.Context, target, messageID string, isRe
 	if err := validateID(messageID, "message ID"); err != nil {
 		return err
 	}
-	msg := models.NewMessage()
-	msg.SetIsRead(&isRead)
+	msg := newMailWireMessageWrite()
+	msg.IsRead = &isRead
 
-	_, err := c.targetUser(target).Messages().ByMessageId(messageID).Patch(ctx, msg, nil)
-	if err != nil {
+	if err := c.patchMessage(ctx, target, messageID, msg); err != nil {
 		return mailboxError("updating message", target, organiseGrantHint, err)
 	}
 	return nil
+}
+
+// patchMessage sends a message update and discards the updated message Graph
+// returns.
+func (c *Client) patchMessage(ctx context.Context, target, messageID string, msg *mailWireMessageWrite) error {
+	if err := c.ensureWritable(); err != nil {
+		return err
+	}
+	return c.rest.do(ctx, apiRequest{
+		method: http.MethodPatch,
+		path:   userPath(target, "messages", messageID),
+		body:   msg,
+	}, nil)
 }
 
 // GetWellKnownMailFolder resolves one guarded move destination by its canonical
@@ -842,7 +728,8 @@ func (c *Client) GetWellKnownMailFolder(ctx context.Context, target, name string
 	if !protectedWellKnownMailFolders[name] {
 		return nil, fmt.Errorf("unsupported well-known mail folder %q", name)
 	}
-	value, err := c.targetUser(target).MailFolders().ByMailFolderId(name).Get(ctx, nil)
+	var value *mailWireFolder
+	err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "mailFolders", name)}, &value)
 	if err != nil {
 		return nil, fmt.Errorf("getting well-known folder %s: %w", name, err)
 	}
@@ -880,21 +767,18 @@ func (c *Client) CreateMailFolder(ctx context.Context, target, parentID, display
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	folder := models.NewMailFolder()
-	folder.SetDisplayName(&displayName)
+	folder := mailWireFolderName{DisplayName: displayName}
 
 	const action = "creating mail folder"
-	var created models.MailFolderable
-	var err error
-	if parentID == "" {
-		created, err = c.targetUser(target).MailFolders().Post(ctx, folder, nil)
-	} else {
+	path := userPath(target, "mailFolders")
+	if parentID != "" {
 		if err := validateID(parentID, "parent folder ID"); err != nil {
 			return nil, err
 		}
-		created, err = c.targetUser(target).MailFolders().ByMailFolderId(parentID).ChildFolders().Post(ctx, folder, nil)
+		path = userPath(target, "mailFolders", parentID, "childFolders")
 	}
-	if err != nil {
+	var created *mailWireFolder
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: path, body: folder}, &created); err != nil {
 		return nil, mailboxError(action, target, folderGrantHint, err)
 	}
 	if created == nil {
@@ -902,6 +786,11 @@ func (c *Client) CreateMailFolder(ctx context.Context, target, parentID, display
 	}
 	result := convertMailFolder(created)
 	return &result, nil
+}
+
+// mailWireFolderName is the body that creates or renames a folder.
+type mailWireFolderName struct {
+	DisplayName string `json:"displayName"`
 }
 
 // RenameMailFolder renames a folder in the target mailbox, or in the signed-in
@@ -917,11 +806,13 @@ func (c *Client) RenameMailFolder(ctx context.Context, target, folderID, display
 		return nil, err
 	}
 
-	folder := models.NewMailFolder()
-	folder.SetDisplayName(&displayName)
-
 	const action = "renaming mail folder"
-	updated, err := c.targetUser(target).MailFolders().ByMailFolderId(folderID).Patch(ctx, folder, nil)
+	var updated *mailWireFolder
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPatch,
+		path:   userPath(target, "mailFolders", folderID),
+		body:   mailWireFolderName{DisplayName: displayName},
+	}, &updated)
 	if err != nil {
 		return nil, mailboxError(action, target, folderGrantHint, err)
 	}
@@ -944,7 +835,7 @@ func (c *Client) DeleteMailFolder(ctx context.Context, target, folderID string) 
 	if err := refuseWellKnownMailFolder("delete", folderID); err != nil {
 		return err
 	}
-	err := c.targetUser(target).MailFolders().ByMailFolderId(folderID).Delete(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "mailFolders", folderID)}, nil)
 	if err != nil {
 		return mailboxError("deleting mail folder", target, folderGrantHint, err)
 	}
@@ -965,17 +856,6 @@ func (c *Client) SearchMessages(ctx context.Context, target, query string, top i
 		Top:    top,
 		Search: search,
 	})
-}
-
-// attachmentContentID returns the MIME Content-ID that an inline image is
-// referenced by from the HTML body (src="cid:..."). Graph exposes it only on
-// fileAttachment, not on the attachment base type, so the cast is required.
-func attachmentContentID(a models.Attachmentable) string {
-	fileAtt, ok := a.(models.FileAttachmentable)
-	if !ok {
-		return ""
-	}
-	return derefStr(fileAtt.GetContentId())
 }
 
 // Attachment represents a mail attachment
@@ -1024,13 +904,13 @@ func (c *Client) DownloadAttachment(ctx context.Context, target, messageID, atta
 	if err := validateID(attachmentID, "attachment ID"); err != nil {
 		return nil, err
 	}
-	builder := c.targetUser(target).Messages().ByMessageId(messageID).Attachments().ByAttachmentId(attachmentID)
-	metaCfg := &users.ItemMessagesItemAttachmentsAttachmentItemRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMessagesItemAttachmentsAttachmentItemRequestBuilderGetQueryParameters{
-			Select: attachmentMetadataSelect,
-		},
-	}
-	resp, err := builder.Get(ctx, metaCfg)
+	path := userPath(target, "messages", messageID, "attachments", attachmentID)
+	var resp *mailWireAttachment
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   path,
+		query:  url.Values{"$select": {strings.Join(attachmentMetadataSelect, ",")}},
+	}, &resp)
 	if err != nil {
 		return nil, sharedMailboxReadError("downloading attachment", target, err)
 	}
@@ -1038,22 +918,10 @@ func (c *Client) DownloadAttachment(ctx context.Context, target, messageID, atta
 		return nil, fmt.Errorf("downloading attachment: graph returned no attachment")
 	}
 
-	att := &Attachment{
-		Name:        derefStr(resp.GetName()),
-		ContentType: derefStr(resp.GetContentType()),
-		IsInline:    resp.GetIsInline() != nil && *resp.GetIsInline(),
-		ContentID:   attachmentContentID(resp),
-	}
-	if resp.GetId() != nil {
-		att.ID = *resp.GetId()
-	}
-	if resp.GetSize() != nil {
-		att.Size = *resp.GetSize()
-	}
+	metadata := mailAttachmentFromWire(resp)
+	att := &metadata
 
-	// ReferenceAttachmentable adds no methods to the attachment base interface,
-	// so every attachment satisfies it; only the concrete type tells them apart.
-	if _, isRef := resp.(*models.ReferenceAttachment); isRef {
+	if resp.ODataType == mailReferenceAttachmentODataType {
 		return nil, fmt.Errorf("attachment %q is a link to a cloud file, not attached content; "+
 			"open the link from the message to reach the file", att.Name)
 	}
@@ -1061,24 +929,22 @@ func (c *Client) DownloadAttachment(ctx context.Context, target, messageID, atta
 		return nil, fmt.Errorf("attachment %q is %d bytes, exceeds %d byte limit", att.Name, att.Size, maxAttachmentBytes)
 	}
 
-	switch resp.(type) {
-	case models.FileAttachmentable:
-		contentCfg := &users.ItemMessagesItemAttachmentsAttachmentItemRequestBuilderGetRequestConfiguration{
-			QueryParameters: &users.ItemMessagesItemAttachmentsAttachmentItemRequestBuilderGetQueryParameters{
-				Select: []string{"microsoft.graph.fileAttachment/contentBytes"},
-			},
-		}
-		fullResp, err := builder.Get(ctx, contentCfg)
+	if resp.isFile() {
+		var full *mailWireAttachment
+		_, err := c.mailDoLimited(ctx, apiRequest{
+			method: http.MethodGet,
+			path:   path,
+			query:  url.Values{"$select": {"microsoft.graph.fileAttachment/contentBytes"}},
+		}, &full, maxAttachmentResponseBytes)
 		if err != nil {
 			return nil, sharedMailboxReadError("downloading attachment", target, err)
 		}
-		fileAtt, ok := fullResp.(models.FileAttachmentable)
-		if !ok {
+		if full == nil || !full.isFile() {
 			return nil, fmt.Errorf("attachment %q: unexpected response type", att.Name)
 		}
-		att.Content = fileAtt.GetContentBytes()
-	default:
-		content, err := c.rawAttachmentContent(ctx, builder.PathParameters)
+		att.Content = full.ContentBytes
+	} else {
+		content, err := c.rawAttachmentContent(ctx, path)
 		if err != nil {
 			return nil, sharedMailboxReadError("downloading item attachment", target, err)
 		}
@@ -1099,12 +965,12 @@ func (c *Client) GetAttachments(ctx context.Context, target, messageID string) (
 	if err := validateID(messageID, "message ID"); err != nil {
 		return nil, err
 	}
-	cfg := &users.ItemMessagesItemAttachmentsRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMessagesItemAttachmentsRequestBuilderGetQueryParameters{
-			Select: attachmentMetadataSelect,
-		},
-	}
-	resp, err := c.targetUser(target).Messages().ByMessageId(messageID).Attachments().Get(ctx, cfg)
+	var resp *collectionPage[mailWireAttachment]
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "messages", messageID, "attachments"),
+		query:  url.Values{"$select": {strings.Join(attachmentMetadataSelect, ",")}},
+	}, &resp)
 	if err != nil {
 		return nil, sharedMailboxReadError("getting attachments", target, err)
 	}
@@ -1112,21 +978,9 @@ func (c *Client) GetAttachments(ctx context.Context, target, messageID string) (
 		return []Attachment{}, nil
 	}
 
-	attachments := make([]Attachment, 0, len(resp.GetValue()))
-	for _, a := range resp.GetValue() {
-		att := Attachment{
-			Name:        derefStr(a.GetName()),
-			ContentType: derefStr(a.GetContentType()),
-			IsInline:    a.GetIsInline() != nil && *a.GetIsInline(),
-			ContentID:   attachmentContentID(a),
-		}
-		if a.GetId() != nil {
-			att.ID = *a.GetId()
-		}
-		if a.GetSize() != nil {
-			att.Size = *a.GetSize()
-		}
-		attachments = append(attachments, att)
+	attachments := make([]Attachment, 0, len(resp.Value))
+	for i := range resp.Value {
+		attachments = append(attachments, mailAttachmentFromWire(&resp.Value[i]))
 	}
 	return attachments, nil
 }
@@ -1141,25 +995,16 @@ func (c *Client) FlagMessage(ctx context.Context, target, messageID, flagStatus 
 		return err
 	}
 
-	flag := models.NewFollowupFlag()
-	var status models.FollowupFlagStatus
 	switch flagStatus {
-	case "flagged":
-		status = models.FLAGGED_FOLLOWUPFLAGSTATUS
-	case "complete":
-		status = models.COMPLETE_FOLLOWUPFLAGSTATUS
-	case "notFlagged":
-		status = models.NOTFLAGGED_FOLLOWUPFLAGSTATUS
+	case "flagged", "complete", "notFlagged":
 	default:
 		return fmt.Errorf("invalid flag status: %q (must be flagged, complete, or notFlagged)", flagStatus)
 	}
-	flag.SetFlagStatus(&status)
 
-	msg := models.NewMessage()
-	msg.SetFlag(flag)
+	msg := newMailWireMessageWrite()
+	msg.Flag = &mailWireFlag{FlagStatus: flagStatus}
 
-	_, err := c.targetUser(target).Messages().ByMessageId(messageID).Patch(ctx, msg, nil)
-	if err != nil {
+	if err := c.patchMessage(ctx, target, messageID, msg); err != nil {
 		return mailboxError("flagging message", target, organiseGrantHint, err)
 	}
 	return nil
@@ -1175,23 +1020,16 @@ func (c *Client) SetImportance(ctx context.Context, target, messageID, importanc
 		return err
 	}
 
-	var imp models.Importance
 	switch importance {
-	case importanceLow:
-		imp = models.LOW_IMPORTANCE
-	case importanceNormal:
-		imp = models.NORMAL_IMPORTANCE
-	case importanceHigh:
-		imp = models.HIGH_IMPORTANCE
+	case importanceLow, importanceNormal, importanceHigh:
 	default:
 		return fmt.Errorf("invalid importance: %q (must be low, normal, or high)", importance)
 	}
 
-	msg := models.NewMessage()
-	msg.SetImportance(&imp)
+	msg := newMailWireMessageWrite()
+	msg.Importance = importance
 
-	_, err := c.targetUser(target).Messages().ByMessageId(messageID).Patch(ctx, msg, nil)
-	if err != nil {
+	if err := c.patchMessage(ctx, target, messageID, msg); err != nil {
 		return mailboxError("setting importance", target, organiseGrantHint, err)
 	}
 	return nil
@@ -1207,147 +1045,15 @@ func (c *Client) CategorizeMessage(ctx context.Context, target, messageID string
 		return err
 	}
 
-	msg := models.NewMessage()
-	msg.SetCategories(categories)
+	msg := newMailWireMessageWrite()
+	if categories != nil {
+		msg.Categories = &categories
+	}
 
-	_, err := c.targetUser(target).Messages().ByMessageId(messageID).Patch(ctx, msg, nil)
-	if err != nil {
+	if err := c.patchMessage(ctx, target, messageID, msg); err != nil {
 		return mailboxError("categorizing message", target, organiseGrantHint, err)
 	}
 	return nil
-}
-
-func convertMessage(msg models.Messageable) MailMessage {
-	m := MailMessage{
-		To:      []string{},
-		Cc:      []string{},
-		Bcc:     []string{},
-		ReplyTo: []string{},
-	}
-	if msg.GetId() != nil {
-		m.ID = *msg.GetId()
-	}
-	if msg.GetParentFolderId() != nil {
-		m.ParentFolderID = *msg.GetParentFolderId()
-	}
-	if msg.GetChangeKey() != nil {
-		m.ChangeKey = *msg.GetChangeKey()
-	}
-	if msg.GetInternetMessageId() != nil {
-		m.InternetMessageID = *msg.GetInternetMessageId()
-	}
-	if msg.GetCreatedDateTime() != nil {
-		m.CreatedAt = msg.GetCreatedDateTime().Format(time.RFC3339)
-	}
-	if msg.GetLastModifiedDateTime() != nil {
-		m.ModifiedAt = msg.GetLastModifiedDateTime().Format(time.RFC3339)
-	}
-	if msg.GetSubject() != nil {
-		m.Subject = *msg.GetSubject()
-	}
-	if msg.GetFrom() != nil && msg.GetFrom().GetEmailAddress() != nil {
-		addr := msg.GetFrom().GetEmailAddress()
-		if addr.GetAddress() != nil {
-			m.From = *addr.GetAddress()
-		}
-	}
-	m.To = recipientAddresses(msg.GetToRecipients())
-	m.Cc = recipientAddresses(msg.GetCcRecipients())
-	m.Bcc = recipientAddresses(msg.GetBccRecipients())
-	m.ReplyTo = recipientAddresses(msg.GetReplyTo())
-	if msg.GetReceivedDateTime() != nil {
-		m.ReceivedAt = msg.GetReceivedDateTime().Format("2006-01-02T15:04:05Z")
-	}
-	if msg.GetIsRead() != nil {
-		m.IsRead = *msg.GetIsRead()
-	}
-	if msg.GetHasAttachments() != nil {
-		m.HasAttachments = *msg.GetHasAttachments()
-	}
-	if msg.GetBodyPreview() != nil {
-		m.BodyPreview = *msg.GetBodyPreview()
-	}
-	if cats := msg.GetCategories(); len(cats) > 0 {
-		m.Categories = cats
-	}
-	if msg.GetConversationId() != nil {
-		m.ConversationID = *msg.GetConversationId()
-	}
-	if flag := msg.GetFlag(); flag != nil && flag.GetFlagStatus() != nil {
-		m.Flag = &MailFollowupFlag{Status: flag.GetFlagStatus().String()}
-	}
-	return m
-}
-
-func recipientAddresses(recipients []models.Recipientable) []string {
-	result := make([]string, 0, len(recipients))
-	for _, recipient := range recipients {
-		if recipient.GetEmailAddress() != nil &&
-			recipient.GetEmailAddress().GetAddress() != nil {
-			result = append(
-				result,
-				*recipient.GetEmailAddress().GetAddress(),
-			)
-		}
-	}
-	return result
-}
-
-func convertMailFolder(value models.MailFolderable) MailFolder {
-	folder := MailFolder{
-		DisplayName: derefStr(value.GetDisplayName()),
-	}
-	if value.GetId() != nil {
-		folder.ID = *value.GetId()
-	}
-	if extra := value.GetAdditionalData(); extra != nil {
-		if name, ok := extra["wellKnownName"].(string); ok {
-			folder.WellKnownName = name
-		}
-	}
-	if value.GetTotalItemCount() != nil {
-		folder.TotalCount = *value.GetTotalItemCount()
-	}
-	if value.GetUnreadItemCount() != nil {
-		folder.UnreadCount = *value.GetUnreadItemCount()
-	}
-	if value.GetChildFolderCount() != nil {
-		folder.ChildFolderCount = *value.GetChildFolderCount()
-	}
-	if value.GetParentFolderId() != nil {
-		folder.ParentFolderID = *value.GetParentFolderId()
-	}
-	return folder
-}
-
-// fillBody copies a message's body content and type into m (convertMessage only
-// sets the preview, since list responses don't include the full body).
-func fillBody(m *MailMessage, msg models.Messageable) {
-	if msg.GetBody() == nil {
-		return
-	}
-	if content := msg.GetBody().GetContent(); content != nil {
-		m.Body = *content
-	}
-	if ct := msg.GetBody().GetContentType(); ct != nil {
-		m.BodyType = ct.String()
-	}
-}
-
-func makeRecipients(emails []string) ([]models.Recipientable, error) {
-	recipients := make([]models.Recipientable, 0, len(emails))
-	for _, email := range emails {
-		if err := ValidateEmail(email); err != nil {
-			return nil, err
-		}
-		r := models.NewRecipient()
-		addr := models.NewEmailAddress()
-		e := email
-		addr.SetAddress(&e)
-		r.SetEmailAddress(addr)
-		recipients = append(recipients, r)
-	}
-	return recipients, nil
 }
 
 func derefStr(s *string) string {

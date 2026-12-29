@@ -87,9 +87,9 @@ func TestCreateForwardDraftRoutesAndKeepsTheForwardedOriginal(t *testing.T) {
 		content  string
 		basePath string
 	}{
-		{name: "plain draft in own mailbox", content: "See below", basePath: meBuilderPath},
+		{name: "plain draft in own mailbox", content: "See below", basePath: mailMePath},
 		{name: "plain draft in delegated mailbox", target: "team@example.com", content: "See below", basePath: "/v1.0/users/team@example.com"},
-		{name: "HTML draft in own mailbox", html: true, content: "<p>See below</p>", basePath: meBuilderPath},
+		{name: "HTML draft in own mailbox", html: true, content: "<p>See below</p>", basePath: mailMePath},
 		{name: "HTML draft in delegated mailbox", target: "team@example.com", html: true, content: "<p>See below</p>", basePath: "/v1.0/users/team@example.com"},
 	}
 	for _, tc := range tests {

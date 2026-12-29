@@ -129,13 +129,9 @@ func TestSendMessage_SerializedRequestLimit(t *testing.T) {
 			return graphEmptyResponse(req)
 		})
 
-		sendBody, err := c.buildAndValidateSendMailBody(baseOpts)
+		basePayload, err := c.buildAndValidateSendMailBody(baseOpts)
 		if err != nil {
 			t.Fatalf("unexpected base validation error: %v", err)
-		}
-		basePayload, err := c.marshalSendMailBody(sendBody)
-		if err != nil {
-			t.Fatalf("marshaling base payload: %v", err)
 		}
 		baseLen := len(basePayload)
 

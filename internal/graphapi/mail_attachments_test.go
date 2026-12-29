@@ -194,8 +194,8 @@ func TestDownloadAttachmentFetchesItemAttachmentMIME(t *testing.T) {
 				t.Errorf("Name = %q, want %q", got.Name, tc.wantName)
 			}
 			want := []string{
-				meBuilderPath + "/messages/AAA/attachments/att-3",
-				meBuilderPath + "/messages/AAA/attachments/att-3/$value",
+				mailMePath + "/messages/AAA/attachments/att-3",
+				mailMePath + "/messages/AAA/attachments/att-3/$value",
 			}
 			if strings.Join(paths, "\n") != strings.Join(want, "\n") {
 				t.Errorf("request paths = %v, want %v", paths, want)

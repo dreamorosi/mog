@@ -42,7 +42,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "send from the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/sendMail",
+			want:   mailMePath + "/sendMail",
 			call: func(c *Client, ctx context.Context, target string) error {
 				return c.SendMessage(ctx, target, &SendMessageOptions{
 					Subject: "s", Body: "b", To: []string{"person@example.com"},
@@ -68,7 +68,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "reply from the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/messages/AAA/reply",
+			want:   mailMePath + "/messages/AAA/reply",
 			call: func(c *Client, ctx context.Context, target string) error {
 				return c.ReplyMessage(ctx, target, "AAA", &ReplyOptions{Body: "body"})
 			},
@@ -84,7 +84,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "forward from the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/messages/AAA/forward",
+			want:   mailMePath + "/messages/AAA/forward",
 			call: func(c *Client, ctx context.Context, target string) error {
 				return c.ForwardMessage(ctx, target, "AAA", &ForwardOptions{To: []string{"person@example.com"}, Comment: "", IsHTML: false})
 			},
@@ -92,7 +92,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "reply-all from the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/messages/AAA/replyAll",
+			want:   mailMePath + "/messages/AAA/replyAll",
 			call: func(c *Client, ctx context.Context, target string) error {
 				return c.ReplyMessage(ctx, target, "AAA", &ReplyOptions{Body: "body", ReplyAll: true})
 			},
@@ -100,7 +100,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "create a draft in the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/messages",
+			want:   mailMePath + "/messages",
 			call: func(c *Client, ctx context.Context, target string) error {
 				_, err := c.CreateDraft(ctx, target, "s", "b", []string{"person@example.com"}, nil, nil, false)
 				return err
@@ -109,7 +109,7 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:   "send a draft from the caller's own mailbox",
 			target: "",
-			want:   meBuilderPath + "/messages/AAA/send",
+			want:   mailMePath + "/messages/AAA/send",
 			call: func(c *Client, ctx context.Context, target string) error {
 				return c.SendDraft(ctx, target, "AAA")
 			},
@@ -339,7 +339,7 @@ func TestDeleteMessageAddressesTheRequestedMailbox(t *testing.T) {
 		target   string
 		wantPath string
 	}{
-		{"", "/v1.0/users/me-token-to-replace/messages/message-id"},
+		{"", mailMePath + "/messages/message-id"},
 		{"team@example.com", "/v1.0/users/team@example.com/messages/message-id"},
 	} {
 		t.Run("target="+tc.target, func(t *testing.T) {
