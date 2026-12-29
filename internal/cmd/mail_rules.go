@@ -123,6 +123,9 @@ func (c *MailRulesCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(rule, 1, "")
+	}
 	fmt.Printf("Rule created: %s (ID: %s)\n", outfmt.Sanitize(rule.DisplayName), rule.ID)
 	return nil
 }

@@ -56,6 +56,9 @@ func (c *DriveMkdirCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(folder, 1, "")
+	}
 	fmt.Printf("Folder created: %s (ID: %s)\n", outfmt.Sanitize(folder.Name), outfmt.Sanitize(folder.ID))
 	return nil
 }

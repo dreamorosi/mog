@@ -98,6 +98,9 @@ func (c *TodoLinksCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(link, 1, "")
+	}
 	fmt.Printf("Linked resource created: %s (ID: %s)\n", outfmt.Sanitize(link.DisplayName), outfmt.Sanitize(link.ID))
 	return nil
 }
