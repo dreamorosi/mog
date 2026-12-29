@@ -101,10 +101,15 @@ type apiRequest struct {
 	path   string
 	query  url.Values
 	header http.Header
-	// body is encoded as JSON when non-nil. rawBody, when non-nil, is sent
-	// as is with contentType instead.
-	body        any
-	rawBody     []byte
+	// body is encoded as JSON when non-nil. raw, when non-nil, is sent as is
+	// instead.
+	body any
+	raw  *rawBody
+}
+
+// rawBody is a request body that is not JSON-encoded, such as file content.
+type rawBody struct {
+	data        []byte
 	contentType string
 }
 
@@ -220,9 +225,9 @@ func (r *restClient) resolve(path string, query url.Values) (string, error) {
 	return target + sep + encodeQuery(query), nil
 }
 
-func encodeBody(req apiRequest) ([]byte, string, error) {
-	if req.rawBody != nil {
-		return req.rawBody, req.contentType, nil
+func encodeBody(req apiRequest) (payload []byte, contentType string, err error) {
+	if req.raw != nil {
+		return req.raw.data, req.raw.contentType, nil
 	}
 	if req.body == nil {
 		return nil, "", nil

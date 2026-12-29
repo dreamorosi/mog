@@ -364,7 +364,7 @@ func (c *Client) addInlineReplyDraftAttachment(ctx context.Context, target, draf
 	return nil
 }
 
-func newInlineFileAttachment(attachment InlineAttachmentInput) mailWireFileAttachmentWrite {
+func newInlineFileAttachment(attachment InlineAttachmentInput) *mailWireFileAttachmentWrite {
 	fileAttachment := newMailFileAttachment(attachment.Name, attachment.ContentType, attachment.Content)
 	isInline := true
 	fileAttachment.IsInline = &isInline
@@ -395,7 +395,7 @@ func replyDraftHTMLInsertionPoint(message *mailWireMessage) (content string, ins
 		return "", 0, false
 	}
 	// A content type other than text or html read as absent in the SDK.
-	if mailBodyType(message.Body.ContentType) == "text" {
+	if mailBodyType(message.Body.ContentType) == wireBodyText {
 		return "", 0, false
 	}
 	content = *message.Body.Content

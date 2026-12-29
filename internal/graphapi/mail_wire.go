@@ -74,7 +74,7 @@ type mailWireMessage struct {
 // value other than Graph's text and html.
 func mailBodyType(contentType string) string {
 	switch contentType {
-	case "text", "html":
+	case wireBodyText, wireBodyHTML:
 		return contentType
 	}
 	return ""
@@ -247,9 +247,9 @@ func mailRecipientList(recipients []wireRecipient) *[]wireRecipient {
 
 func mailBody(content string, isHTML bool) *wireItemBody {
 	if isHTML {
-		return &wireItemBody{ContentType: "html", Content: content}
+		return &wireItemBody{ContentType: wireBodyHTML, Content: content}
 	}
-	return &wireItemBody{ContentType: "text", Content: content}
+	return &wireItemBody{ContentType: wireBodyText, Content: content}
 }
 
 func htmlMessageBody(content string) *mailWireMessageWrite {
@@ -267,8 +267,8 @@ type mailWireFileAttachmentWrite struct {
 	ContentID    string  `json:"contentId,omitempty"`
 }
 
-func newMailFileAttachment(name, contentType string, content []byte) mailWireFileAttachmentWrite {
-	attachment := mailWireFileAttachmentWrite{
+func newMailFileAttachment(name, contentType string, content []byte) *mailWireFileAttachmentWrite {
+	attachment := &mailWireFileAttachmentWrite{
 		ODataType:   mailFileAttachmentODataType,
 		Name:        name,
 		ContentType: contentType,
@@ -295,7 +295,6 @@ type mailWireSendMailBody struct {
 // mailEmptyJSONBody is what the SDK sent for an action posted without
 // parameters: no content, declared as JSON.
 func mailEmptyJSONBody(req apiRequest) apiRequest {
-	req.rawBody = []byte{}
-	req.contentType = "application/json"
+	req.raw = &rawBody{data: []byte{}, contentType: "application/json"}
 	return req
 }

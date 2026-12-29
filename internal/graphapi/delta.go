@@ -185,7 +185,7 @@ func (c *Client) DeltaContacts(ctx context.Context, target, token string, top in
 	}
 	items := make([]ContactDelta, 0, len(page))
 	for i := range page {
-		items = append(items, ContactDelta{Contact: contactFromWire(page[i].item), Removed: page[i].removed})
+		items = append(items, ContactDelta{Contact: contactFromWire(&page[i].item), Removed: page[i].removed})
 	}
 	return items, cursor, nil
 }

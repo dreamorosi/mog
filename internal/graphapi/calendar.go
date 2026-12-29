@@ -414,9 +414,9 @@ func applyEventReminder(event *calendarEventInput, on *bool, minutes *int32) err
 }
 
 func newEventBody(content string, isHTML bool) *wireItemBody {
-	contentType := "text"
+	contentType := wireBodyText
 	if isHTML {
-		contentType = "html"
+		contentType = wireBodyHTML
 	}
 	return &wireItemBody{ContentType: contentType, Content: content}
 }
@@ -589,8 +589,8 @@ var (
 	calendarAttendeeTypes    = []string{"required", "optional", "resource"}
 	calendarResponseTypes    = []string{"none", "organizer", "tentativelyAccepted", "accepted", "declined", "notResponded"}
 	calendarEventTypes       = []string{"singleInstance", "occurrence", "exception", "seriesMaster"}
-	calendarBodyTypes        = []string{"text", "html"}
-	calendarPatternTypes     = []string{"daily", "weekly", "absoluteMonthly", "relativeMonthly", "absoluteYearly", "relativeYearly"}
+	calendarBodyTypes        = []string{wireBodyText, wireBodyHTML}
+	calendarPatternTypes     = []string{recurrenceDaily, recurrenceWeekly, "absoluteMonthly", "relativeMonthly", "absoluteYearly", "relativeYearly"}
 	calendarDaysOfWeek       = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 	calendarWeekIndexes      = []string{"first", "second", "third", "fourth", "last"}
 	calendarRangeTypes       = []string{"endDate", "noEnd", "numbered"}
@@ -852,13 +852,13 @@ func newWireRecurrence(recurrence string, start time.Time) (*wireRecurrence, err
 	pattern := &wireRecurrencePattern{Interval: &interval}
 
 	switch recurrence {
-	case "daily":
-		pattern.Type = "daily"
+	case recurrenceDaily:
+		pattern.Type = recurrenceDaily
 	case "weekdays":
-		pattern.Type = "weekly"
+		pattern.Type = recurrenceWeekly
 		pattern.DaysOfWeek = []string{"monday", "tuesday", "wednesday", "thursday", "friday"}
-	case "weekly":
-		pattern.Type = "weekly"
+	case recurrenceWeekly:
+		pattern.Type = recurrenceWeekly
 		pattern.DaysOfWeek = []string{strings.ToLower(start.Weekday().String())}
 	case "monthly":
 		pattern.Type = "absoluteMonthly"
@@ -899,12 +899,12 @@ func formatWireRecurrence(r *wireRecurrence) string {
 	switch calendarEnum(p.Type, calendarPatternTypes...) {
 	case "":
 		return ""
-	case "daily":
+	case recurrenceDaily:
 		if interval == 1 {
 			return "Daily"
 		}
 		return fmt.Sprintf("Every %d days", interval)
-	case "weekly":
+	case recurrenceWeekly:
 		days := calendarFormatDays(p.DaysOfWeek)
 		if interval == 1 {
 			return fmt.Sprintf("Weekly on %s", days)

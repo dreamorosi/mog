@@ -186,8 +186,8 @@ func (c *Client) ListContacts(ctx context.Context, target string, top, skip int3
 	}
 
 	contacts := make([]Contact, 0, len(resp.Value))
-	for _, ct := range resp.Value {
-		contacts = append(contacts, contactFromWire(ct))
+	for i := range resp.Value {
+		contacts = append(contacts, contactFromWire(&resp.Value[i]))
 	}
 	return contacts, nil
 }
@@ -205,7 +205,7 @@ func (c *Client) GetContact(ctx context.Context, target, contactID string) (*Con
 	if ct == nil {
 		return nil, fmt.Errorf("getting contact: %w", errNilResponse)
 	}
-	contact := contactFromWire(*ct)
+	contact := contactFromWire(ct)
 	return &contact, nil
 }
 
@@ -422,7 +422,7 @@ func (c *Client) CreateContact(ctx context.Context, target string, in *ContactCr
 	if created == nil {
 		return nil, fmt.Errorf("creating contact: %w", errNilResponse)
 	}
-	contact := contactFromWire(*created)
+	contact := contactFromWire(created)
 	return &contact, nil
 }
 
@@ -576,7 +576,7 @@ func (c *Client) UpdateContact(ctx context.Context, target, contactID string, in
 	if updated == nil {
 		return nil, fmt.Errorf("updating contact: %w", errNilResponse)
 	}
-	contact := contactFromWire(*updated)
+	contact := contactFromWire(updated)
 	return &contact, nil
 }
 
@@ -621,8 +621,8 @@ func (c *Client) SearchContacts(ctx context.Context, target, query string, top i
 	}
 
 	contacts := make([]Contact, 0, len(resp.Value))
-	for _, ct := range resp.Value {
-		contacts = append(contacts, contactFromWire(ct))
+	for i := range resp.Value {
+		contacts = append(contacts, contactFromWire(&resp.Value[i]))
 	}
 	return contacts, nil
 }
@@ -637,7 +637,7 @@ func contactAddressFromWire(addr *contactWireAddress) *Address {
 	return &a
 }
 
-func contactFromWire(ct contactWire) Contact {
+func contactFromWire(ct *contactWire) Contact {
 	contact := Contact{
 		ID:               ct.ID,
 		ChangeKey:        ct.ChangeKey,

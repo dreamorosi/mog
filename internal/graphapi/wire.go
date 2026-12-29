@@ -3,6 +3,19 @@ package graphapi
 // Wire types shared across resources. They mirror Graph's JSON, so unset
 // fields read as zero values.
 
+// Graph's itemBody contentType values.
+const (
+	wireBodyText = "text"
+	wireBodyHTML = "html"
+)
+
+// Recurrence pattern types that mog creates; the recurrence names users pass
+// for them are the same words.
+const (
+	recurrenceDaily  = "daily"
+	recurrenceWeekly = "weekly"
+)
+
 type wireEmailAddress struct {
 	Name    string `json:"name,omitempty"`
 	Address string `json:"address,omitempty"`

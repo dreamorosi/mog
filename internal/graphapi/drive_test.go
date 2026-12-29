@@ -49,15 +49,15 @@ func driveTestClient(t *testing.T, body string, respond func(*http.Request) *htt
 	return client, &seen
 }
 
-func driveOnlyRequest(t *testing.T, seen []driveSeenRequest) driveSeenRequest {
+func driveOnlyRequest(t *testing.T, seen []driveSeenRequest) *driveSeenRequest {
 	t.Helper()
 	if len(seen) != 1 {
 		t.Fatalf("sent %d requests, want 1: %+v", len(seen), seen)
 	}
-	return seen[0]
+	return &seen[0]
 }
 
-func driveExpectRequest(t *testing.T, got driveSeenRequest, method, path, query string) {
+func driveExpectRequest(t *testing.T, got *driveSeenRequest, method, path, query string) {
 	t.Helper()
 	if got.method != method || got.path != path || got.query != query {
 		t.Errorf("request = %s %s?%s, want %s %s?%s", got.method, got.path, got.query, method, path, query)
@@ -294,7 +294,7 @@ func TestDriveDownloadFollowsRedirectWithoutToken(t *testing.T) {
 	if len(*seen) != 2 {
 		t.Fatalf("sent %d requests, want 2", len(*seen))
 	}
-	first, second := (*seen)[0], (*seen)[1]
+	first, second := &(*seen)[0], &(*seen)[1]
 	driveExpectRequest(t, first, http.MethodGet, "/v1.0/drives/b%21d/items/01AB%2112/content", "")
 	if first.accept != "application/octet-stream, application/json" {
 		t.Errorf("Accept = %q", first.accept)
@@ -522,8 +522,8 @@ func TestDriveIDEncodingPerRoute(t *testing.T) {
 	if len(*seen) != 2 {
 		t.Fatalf("sent %d requests, want 2", len(*seen))
 	}
-	driveExpectRequest(t, (*seen)[0], http.MethodGet, "/v1.0/drives/b%21a%2Bb%2Fc%3D/items/i1", "")
-	driveExpectRequest(t, (*seen)[1], http.MethodGet, "/v1.0/drives/b%21a+b%2Fc=/root:/a+b:", "")
+	driveExpectRequest(t, &(*seen)[0], http.MethodGet, "/v1.0/drives/b%21a%2Bb%2Fc%3D/items/i1", "")
+	driveExpectRequest(t, &(*seen)[1], http.MethodGet, "/v1.0/drives/b%21a+b%2Fc=/root:/a+b:", "")
 }
 
 func TestDriveAccessDeniedSuggestsReauth(t *testing.T) {

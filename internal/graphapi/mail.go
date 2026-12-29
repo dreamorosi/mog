@@ -333,7 +333,7 @@ func (c *Client) buildAndValidateSendMailBody(opts *SendMessageOptions) ([]byte,
 			if totalAttachmentBytes >= MaxInlineAttachmentBytes {
 				return nil, fmt.Errorf("total attachment size is %d bytes; inline attachments must be under 3 MB", totalAttachmentBytes)
 			}
-			atts = append(atts, newMailFileAttachment(a.Name, a.ContentType, a.Content))
+			atts = append(atts, *newMailFileAttachment(a.Name, a.ContentType, a.Content))
 		}
 		msg.Attachments = atts
 	}
@@ -368,10 +368,9 @@ func (c *Client) SendMessage(ctx context.Context, target string, opts *SendMessa
 	}
 
 	err = c.rest.do(ctx, apiRequest{
-		method:      http.MethodPost,
-		path:        userPath(target, "sendMail"),
-		rawBody:     payload,
-		contentType: "application/json",
+		method: http.MethodPost,
+		path:   userPath(target, "sendMail"),
+		raw:    &rawBody{data: payload, contentType: "application/json"},
 	}, nil)
 	if err != nil {
 		if target != "" {
@@ -1054,11 +1053,4 @@ func (c *Client) CategorizeMessage(ctx context.Context, target, messageID string
 		return mailboxError("categorizing message", target, organiseGrantHint, err)
 	}
 	return nil
-}
-
-func derefStr(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }

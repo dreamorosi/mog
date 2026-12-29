@@ -69,7 +69,8 @@ func collectMessagePagesMode(
 			return nil, err
 		}
 
-		for _, message := range page.Values {
+		for i := range page.Values {
+			message := &page.Values[i]
 			if bounded && int32(len(result)) == limit {
 				return result, nil
 			}
@@ -81,7 +82,7 @@ func collectMessagePagesMode(
 				continue
 			}
 			seenIDs[id] = struct{}{}
-			result = append(result, message)
+			result = append(result, *message)
 		}
 
 		if (bounded && int32(len(result)) == limit) || page.NextLink == "" {
