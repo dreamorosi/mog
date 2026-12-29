@@ -81,6 +81,12 @@ func (c *TodoChecklistCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create checklist item", target, struct {
+				TaskID string `json:"taskId"`
+				Name   string `json:"name"`
+			}{c.TaskID, c.Name})
+		}
 		fmt.Printf("Would create checklist item %q in task %s%s\n", outfmt.Sanitize(c.Name), outfmt.Sanitize(c.TaskID), mailboxSuffix("in", target))
 		return nil
 	}

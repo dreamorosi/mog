@@ -231,6 +231,13 @@ func (c *ContactsCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create contact", target, struct {
+				FirstName string   `json:"firstName"`
+				LastName  string   `json:"lastName"`
+				Emails    []string `json:"emails,omitempty"`
+			}{c.FirstName, c.LastName, c.Email})
+		}
 		emailStr := strings.Join(c.Email, ", ")
 		fmt.Printf("Would create contact: %s %s <%s>%s\n", outfmt.Sanitize(c.FirstName), outfmt.Sanitize(c.LastName), outfmt.Sanitize(emailStr), mailboxSuffix("in", target))
 		return nil

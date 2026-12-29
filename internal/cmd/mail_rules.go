@@ -112,6 +112,13 @@ func (c *MailRulesCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create inbox rule", target, struct {
+				Name       string   `json:"name"`
+				Conditions []string `json:"conditions"`
+				Actions    []string `json:"actions"`
+			}{c.Name, conditions, actions})
+		}
 		fmt.Printf("Would create rule:\n  Name: %s\n  Conditions: %s\n  Actions: %s\n",
 			outfmt.Sanitize(c.Name), outfmt.Sanitize(strings.Join(conditions, ", ")), outfmt.Sanitize(strings.Join(actions, ", ")))
 		printDryRunMailbox(target)

@@ -32,6 +32,13 @@ func (c *DriveMkdirCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create drive folder", "", struct {
+				Name    string `json:"name"`
+				Parent  string `json:"parent"`
+				DriveID string `json:"driveId,omitempty"`
+			}{folderName, parentPath, c.DriveID})
+		}
 		fmt.Printf("Would create folder %q in %s\n", outfmt.Sanitize(folderName), outfmt.Sanitize(parentPath))
 		return nil
 	}

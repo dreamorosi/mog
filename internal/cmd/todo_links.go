@@ -84,6 +84,15 @@ func (c *TodoLinksCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create linked resource", target, struct {
+				TaskID     string `json:"taskId"`
+				Name       string `json:"name"`
+				URL        string `json:"url"`
+				AppName    string `json:"applicationName,omitempty"`
+				ExternalID string `json:"externalId,omitempty"`
+			}{c.TaskID, c.Name, c.URL, c.AppName, c.ExternalID})
+		}
 		fmt.Printf("Would create linked resource %q on task %s%s\n", outfmt.Sanitize(c.Name), outfmt.Sanitize(c.TaskID), mailboxSuffix("in", target))
 		return nil
 	}
