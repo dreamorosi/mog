@@ -142,41 +142,70 @@ func (c *Client) ListEvents(ctx context.Context, target string, startTime, endTi
 	if preference != BodyDefault {
 		fields = append(fields, "body")
 	}
+	if calendarID != "" {
+		if err := validateID(calendarID, "calendar ID"); err != nil {
+			return nil, err
+		}
+	}
+	// The caller's total cap is separate from the page size Graph is asked for.
+	pageSize := min(top, 100)
 	query := url.Values{}
 	query.Set("startDateTime", startTime.UTC().Format("2006-01-02T15:04:05"))
 	query.Set("endDateTime", endTime.UTC().Format("2006-01-02T15:04:05"))
-	query.Set("$top", strconv.Itoa(int(top)))
+	query.Set("$top", strconv.Itoa(int(pageSize)))
 	query.Set("$select", strings.Join(fields, ","))
 	query.Set("$orderby", "start/dateTime")
 
 	path := userPath(target, "calendarView")
 	if calendarID != "" {
-		if err := validateID(calendarID, "calendar ID"); err != nil {
-			return nil, err
-		}
 		path = userPath(target, "calendars", calendarID, "calendarView")
 	}
 
-	var page *collectionPage[calendarWireEvent]
-	respHeader, err := c.rest.doLimited(ctx, apiRequest{method: http.MethodGet, path: path, query: query, header: header}, maxResponseBody, &page)
-	if err != nil {
-		return nil, fmt.Errorf("listing events: %w", err)
+	// Each continuation is a page of the same view and must honour the same
+	// body preference; a failed page fails the whole listing.
+	events := make([]CalendarEvent, 0, pageSize)
+	scope := calendarViewScope(target, calendarID)
+	seen := make(map[string]bool)
+	req := apiRequest{method: http.MethodGet, path: path, query: query, header: header}
+	for pages := 0; ; pages++ {
+		if pages >= 1000 {
+			return nil, fmt.Errorf("listing events: continuation page limit reached")
+		}
+		var page *collectionPage[calendarWireEvent]
+		respHeader, err := c.rest.doLimited(ctx, req, maxResponseBody, &page)
+		if err != nil {
+			return nil, fmt.Errorf("listing events: %w", err)
+		}
+		if page == nil {
+			return nil, fmt.Errorf("listing events: %w", errNilResponse)
+		}
+		if err := verifyPreferenceApplied(respHeader.Values(preferenceAppliedHeader), preference); err != nil {
+			return nil, fmt.Errorf("listing events: %w", err)
+		}
+		values := make([]CalendarEvent, 0, len(page.Value))
+		for i := range page.Value {
+			values = append(values, calendarEventFromWire(&page.Value[i]))
+		}
+		if err := verifyCalendarBody(values, preference); err != nil {
+			return nil, fmt.Errorf("listing events: %w", err)
+		}
+		events = append(events, values...)
+		if len(events) >= int(top) {
+			return events[:top], nil
+		}
+		next := page.NextLink
+		if next == "" {
+			return events, nil
+		}
+		if seen[next] {
+			return nil, fmt.Errorf("listing events: repeated continuation")
+		}
+		seen[next] = true
+		if err := validateGraphContinuation(next, scope); err != nil {
+			return nil, fmt.Errorf("listing events: %w", err)
+		}
+		req = apiRequest{method: http.MethodGet, path: next, header: header}
 	}
-	if page == nil {
-		return nil, fmt.Errorf("listing events: %w", errNilResponse)
-	}
-	if err := verifyPreferenceApplied(respHeader.Values(preferenceAppliedHeader), preference); err != nil {
-		return nil, fmt.Errorf("listing events: %w", err)
-	}
-
-	events := make([]CalendarEvent, 0, len(page.Value))
-	for i := range page.Value {
-		events = append(events, calendarEventFromWire(&page.Value[i]))
-	}
-	if err := verifyCalendarBody(events, preference); err != nil {
-		return nil, fmt.Errorf("listing events: %w", err)
-	}
-	return events, nil
 }
 
 // GetEvent returns a single event from the target mailbox, or the signed-in
