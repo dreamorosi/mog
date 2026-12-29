@@ -120,6 +120,9 @@ func (c *TodoListsCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(list, 1, "")
+	}
 	fmt.Printf("Task list created: %s (ID: %s)\n", outfmt.Sanitize(list.DisplayName), outfmt.Sanitize(list.ID))
 	return nil
 }
@@ -332,6 +335,9 @@ func (c *TodoCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(task, 1, "")
+	}
 	fmt.Printf("Task created: %s (ID: %s)\n", outfmt.Sanitize(task.Title), outfmt.Sanitize(task.ID))
 	return nil
 }

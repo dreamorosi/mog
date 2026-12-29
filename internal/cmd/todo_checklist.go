@@ -95,6 +95,9 @@ func (c *TodoChecklistCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(item, 1, "")
+	}
 	fmt.Printf("Checklist item created: %s (ID: %s)\n", outfmt.Sanitize(item.DisplayName), outfmt.Sanitize(item.ID))
 	return nil
 }

@@ -269,6 +269,9 @@ func (c *ContactsCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(contact, 1, "")
+	}
 	fmt.Printf("Contact created: %s (ID: %s)\n", outfmt.Sanitize(contact.DisplayName), contact.ID)
 	return nil
 }

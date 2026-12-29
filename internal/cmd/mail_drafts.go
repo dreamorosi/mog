@@ -124,6 +124,9 @@ func (c *MailDraftsCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(draft, 1, "")
+	}
 	fmt.Printf("Draft created in %s: %s (ID: %s)\n", describeMailbox(target), outfmt.Sanitize(draft.Subject), outfmt.Sanitize(draft.ID))
 	return nil
 }

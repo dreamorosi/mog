@@ -82,6 +82,9 @@ func (c *MailCategoriesCreateCmd) Run(ctx *RunContext) error {
 		return err
 	}
 
+	if ctx.Flags.JSON {
+		return ctx.Printer().PrintJSON(cat, 1, "")
+	}
 	fmt.Printf("Category created: %s (ID: %s)\n", outfmt.Sanitize(cat.DisplayName), outfmt.Sanitize(cat.ID))
 	return nil
 }
