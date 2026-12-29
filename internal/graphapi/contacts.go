@@ -2,13 +2,16 @@ package graphapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 // safeSearchQuery matches only alphanumeric, spaces, @, dots, hyphens, underscores.
@@ -30,9 +33,77 @@ var contactSelectFields = []string{
 	"businessHomePage", "businessAddress", "homeAddress", "otherAddress", "createdDateTime", "lastModifiedDateTime", "changeKey",
 }
 
-// buildEmailAddresses validates and converts a slice of email strings to Graph EmailAddressable objects.
-func buildEmailAddresses(emails []string) ([]models.EmailAddressable, error) {
-	addrs := make([]models.EmailAddressable, 0, len(emails))
+// contactODataType is the "@odata.type" the Graph SDK sent with every contact
+// it created or updated.
+const contactODataType = "#microsoft.graph.contact"
+
+// contactWire is a Graph contact as it arrives on the wire.
+type contactWire struct {
+	ID                   string              `json:"id"`
+	CreatedDateTime      *contactTime        `json:"createdDateTime"`
+	LastModifiedDateTime *contactTime        `json:"lastModifiedDateTime"`
+	ChangeKey            string              `json:"changeKey"`
+	DisplayName          string              `json:"displayName"`
+	GivenName            string              `json:"givenName"`
+	Surname              string              `json:"surname"`
+	MiddleName           string              `json:"middleName"`
+	NickName             string              `json:"nickName"`
+	EmailAddresses       []wireEmailAddress  `json:"emailAddresses"`
+	BusinessPhones       []string            `json:"businessPhones"`
+	HomePhones           []string            `json:"homePhones"`
+	MobilePhone          string              `json:"mobilePhone"`
+	ImAddresses          []string            `json:"imAddresses"`
+	CompanyName          string              `json:"companyName"`
+	JobTitle             string              `json:"jobTitle"`
+	Department           string              `json:"department"`
+	OfficeLocation       string              `json:"officeLocation"`
+	Profession           string              `json:"profession"`
+	Manager              string              `json:"manager"`
+	AssistantName        string              `json:"assistantName"`
+	Birthday             *contactTime        `json:"birthday"`
+	PersonalNotes        string              `json:"personalNotes"`
+	SpouseName           string              `json:"spouseName"`
+	Children             []string            `json:"children"`
+	Categories           []string            `json:"categories"`
+	BusinessHomePage     string              `json:"businessHomePage"`
+	BusinessAddress      *contactWireAddress `json:"businessAddress"`
+	HomeAddress          *contactWireAddress `json:"homeAddress"`
+	OtherAddress         *contactWireAddress `json:"otherAddress"`
+}
+
+// contactWireAddress is a Graph physicalAddress. Empty parts are left out when
+// it is sent, as the Graph SDK did when creating a contact.
+type contactWireAddress struct {
+	Street          string `json:"street,omitempty"`
+	City            string `json:"city,omitempty"`
+	State           string `json:"state,omitempty"`
+	PostalCode      string `json:"postalCode,omitempty"`
+	CountryOrRegion string `json:"countryOrRegion,omitempty"`
+}
+
+// contactTime is a Graph timestamp, parsed as the Graph SDK parsed it: RFC
+// 3339, assuming the local zone when Graph sends none.
+type contactTime time.Time
+
+func (t *contactTime) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	if len(s) == 19 {
+		s += time.Now().Format("-07:00")
+	}
+	parsed, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return err
+	}
+	*t = contactTime(parsed)
+	return nil
+}
+
+// buildEmailAddresses validates and converts a slice of email strings to Graph email addresses.
+func buildEmailAddresses(emails []string) ([]wireEmailAddress, error) {
+	addrs := make([]wireEmailAddress, 0, len(emails))
 	for _, e := range emails {
 		if e == "" {
 			continue
@@ -40,9 +111,7 @@ func buildEmailAddresses(emails []string) ([]models.EmailAddressable, error) {
 		if err := ValidateEmail(e); err != nil {
 			return nil, fmt.Errorf("invalid contact email: %w", err)
 		}
-		addr := models.NewEmailAddress()
-		addr.SetAddress(&e)
-		addrs = append(addrs, addr)
+		addrs = append(addrs, wireEmailAddress{Address: e})
 	}
 	return addrs, nil
 }
@@ -97,35 +166,30 @@ type Contact struct {
 func (c *Client) ListContacts(ctx context.Context, target string, top, skip int32, orderBy string) ([]Contact, error) {
 	top = clampTop(top)
 
-	queryParams := &users.ItemContactsRequestBuilderGetQueryParameters{
-		Top:    &top,
-		Select: contactSelectFields,
-	}
+	query := url.Values{}
+	query.Set("$top", strconv.Itoa(int(top)))
+	query.Set("$select", strings.Join(contactSelectFields, ","))
 	if skip > 0 {
-		queryParams.Skip = &skip
+		query.Set("$skip", strconv.Itoa(int(skip)))
 	}
 	if orderBy != "" {
 		if !allowedContactOrderBy[orderBy] {
 			return nil, fmt.Errorf("invalid orderBy value: %q", orderBy)
 		}
-		queryParams.Orderby = []string{orderBy}
+		query.Set("$orderby", orderBy)
 	}
 
-	config := &users.ItemContactsRequestBuilderGetRequestConfiguration{
-		QueryParameters: queryParams,
-	}
-
-	resp, err := c.targetUser(target).Contacts().Get(ctx, config)
-	if err != nil {
+	var resp *collectionPage[contactWire]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "contacts"), query: query}, &resp); err != nil {
 		return nil, fmt.Errorf("listing contacts: %w", err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing contacts: %w", errNilResponse)
 	}
 
-	contacts := make([]Contact, 0, len(resp.GetValue()))
-	for _, ct := range resp.GetValue() {
-		contacts = append(contacts, convertContact(ct))
+	contacts := make([]Contact, 0, len(resp.Value))
+	for _, ct := range resp.Value {
+		contacts = append(contacts, contactFromWire(ct))
 	}
 	return contacts, nil
 }
@@ -136,11 +200,14 @@ func (c *Client) GetContact(ctx context.Context, target, contactID string) (*Con
 	if err := validateID(contactID, "contact ID"); err != nil {
 		return nil, err
 	}
-	ct, err := c.targetUser(target).Contacts().ByContactId(contactID).Get(ctx, nil)
-	if err != nil {
+	var ct *contactWire
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "contacts", contactID)}, &ct); err != nil {
 		return nil, fmt.Errorf("getting contact: %w", err)
 	}
-	contact := convertContact(ct)
+	if ct == nil {
+		return nil, fmt.Errorf("getting contact: %w", errNilResponse)
+	}
+	contact := contactFromWire(*ct)
 	return &contact, nil
 }
 
@@ -209,9 +276,22 @@ func validateCategories(cats []string) error {
 	return nil
 }
 
-// applyContactFields sets fields on a Graph Contact model for contact creation.
+// contactAddressProperty returns the Graph property an address of addressType
+// is written to.
+func contactAddressProperty(addressType string) string {
+	switch addressType {
+	case "home":
+		return "homeAddress"
+	case "other":
+		return "otherAddress"
+	default:
+		return "businessAddress"
+	}
+}
+
+// applyContactFields sets the Graph properties of a contact to create.
 // Empty strings are skipped (not set). For updates, use applyContactUpdateFields.
-func applyContactFields(ct models.Contactable, in *ContactCreateInput) error {
+func applyContactFields(ct map[string]any, in *ContactCreateInput) error {
 	if err := validateContactFieldLengths(map[string]string{
 		"first name":  in.FirstName,
 		"last name":   in.LastName,
@@ -241,138 +321,117 @@ func applyContactFields(ct models.Contactable, in *ContactCreateInput) error {
 		}
 	}
 	if in.FirstName != "" {
-		ct.SetGivenName(&in.FirstName)
+		ct["givenName"] = in.FirstName
 	}
 	if in.LastName != "" {
-		ct.SetSurname(&in.LastName)
+		ct["surname"] = in.LastName
 	}
 	if len(in.Emails) > 0 {
 		addrs, err := buildEmailAddresses(in.Emails)
 		if err != nil {
 			return err
 		}
-		ct.SetEmailAddresses(addrs)
+		ct["emailAddresses"] = addrs
 	}
 	if in.BusinessPhone != "" {
 		if err := ValidatePhone(in.BusinessPhone); err != nil {
 			return fmt.Errorf("invalid business phone: %w", err)
 		}
-		ct.SetBusinessPhones([]string{in.BusinessPhone})
+		ct["businessPhones"] = []string{in.BusinessPhone}
 	}
 	if in.HomePhone != "" {
 		if err := ValidatePhone(in.HomePhone); err != nil {
 			return fmt.Errorf("invalid home phone: %w", err)
 		}
-		ct.SetHomePhones([]string{in.HomePhone})
+		ct["homePhones"] = []string{in.HomePhone}
 	}
 	if in.MobilePhone != "" {
 		if err := ValidatePhone(in.MobilePhone); err != nil {
 			return fmt.Errorf("invalid mobile phone: %w", err)
 		}
-		ct.SetMobilePhone(&in.MobilePhone)
+		ct["mobilePhone"] = in.MobilePhone
 	}
 	if in.Company != "" {
-		ct.SetCompanyName(&in.Company)
+		ct["companyName"] = in.Company
 	}
 	if in.JobTitle != "" {
-		ct.SetJobTitle(&in.JobTitle)
+		ct["jobTitle"] = in.JobTitle
 	}
 	if in.Department != "" {
-		ct.SetDepartment(&in.Department)
+		ct["department"] = in.Department
 	}
 	if in.Birthday != "" {
 		t, err := ValidateBirthday(in.Birthday)
 		if err != nil {
 			return err
 		}
-		ct.SetBirthday(&t)
+		ct["birthday"] = t.Format(time.RFC3339)
 	}
 	if in.PersonalNotes != "" {
-		ct.SetPersonalNotes(&in.PersonalNotes)
+		ct["personalNotes"] = in.PersonalNotes
 	}
 	if in.Manager != "" {
-		ct.SetManager(&in.Manager)
+		ct["manager"] = in.Manager
 	}
 	if in.MiddleName != "" {
-		ct.SetMiddleName(&in.MiddleName)
+		ct["middleName"] = in.MiddleName
 	}
 	if in.NickName != "" {
-		ct.SetNickName(&in.NickName)
+		ct["nickName"] = in.NickName
 	}
 	if len(in.Categories) > 0 {
 		if err := validateCategories(in.Categories); err != nil {
 			return err
 		}
-		ct.SetCategories(in.Categories)
+		ct["categories"] = in.Categories
 	}
 	if in.Address != nil {
-		addr := buildPhysicalAddress(in.Address)
-		switch in.AddressType {
-		case "home":
-			ct.SetHomeAddress(addr)
-		case "other":
-			ct.SetOtherAddress(addr)
-		default:
-			ct.SetBusinessAddress(addr)
-		}
+		ct[contactAddressProperty(in.AddressType)] = buildPhysicalAddress(in.Address)
 	}
 	return nil
 }
 
 // buildPhysicalAddress creates a Graph address, skipping empty fields (for create).
-func buildPhysicalAddress(a *Address) models.PhysicalAddressable {
-	addr := models.NewPhysicalAddress()
-	if a.Street != "" {
-		addr.SetStreet(&a.Street)
-	}
-	if a.City != "" {
-		addr.SetCity(&a.City)
-	}
-	if a.State != "" {
-		addr.SetState(&a.State)
-	}
-	if a.PostalCode != "" {
-		addr.SetPostalCode(&a.PostalCode)
-	}
-	if a.CountryOrRegion != "" {
-		addr.SetCountryOrRegion(&a.CountryOrRegion)
-	}
-	return addr
+func buildPhysicalAddress(a *Address) contactWireAddress {
+	return contactWireAddress(*a)
 }
 
 // buildPhysicalAddressComplete creates a Graph address setting all fields
 // including empty strings (for update, so cleared fields are sent to Graph).
-func buildPhysicalAddressComplete(a *Address) models.PhysicalAddressable {
-	addr := models.NewPhysicalAddress()
-	addr.SetStreet(&a.Street)
-	addr.SetCity(&a.City)
-	addr.SetState(&a.State)
-	addr.SetPostalCode(&a.PostalCode)
-	addr.SetCountryOrRegion(&a.CountryOrRegion)
-	return addr
+func buildPhysicalAddressComplete(a *Address) map[string]string {
+	return map[string]string{
+		"street":          a.Street,
+		"city":            a.City,
+		"state":           a.State,
+		"postalCode":      a.PostalCode,
+		"countryOrRegion": a.CountryOrRegion,
+	}
 }
 
 func (c *Client) CreateContact(ctx context.Context, target string, in *ContactCreateInput) (*Contact, error) {
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	ct := models.NewContact()
+	ct := map[string]any{"@odata.type": contactODataType}
 	if err := applyContactFields(ct, in); err != nil {
 		return nil, err
 	}
 
-	created, err := c.targetUser(target).Contacts().Post(ctx, ct, nil)
-	if err != nil {
+	var created *contactWire
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: userPath(target, "contacts"), body: ct}, &created); err != nil {
 		return nil, mailboxError("creating contact", target, contactsGrantHint, err)
 	}
-	contact := convertContact(created)
+	if created == nil {
+		return nil, fmt.Errorf("creating contact: %w", errNilResponse)
+	}
+	contact := contactFromWire(*created)
 	return &contact, nil
 }
 
-// applyContactUpdateFields sets fields on a Graph Contact model from update input.
+// applyContactUpdateFields sets the Graph properties of a contact update.
 // Unlike applyContactFields, this checks pointer presence (non-nil) rather than
 // value emptiness, so that empty values can clear fields.
-func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) error {
+func applyContactUpdateFields(ct map[string]any, in *ContactUpdateInput) error {
 	// Validate lengths for non-nil, non-empty fields.
 	lenChecks := map[string]string{}
 	for label, ptr := range map[string]*string{
@@ -409,20 +468,20 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 		}
 	}
 	if in.FirstName != nil {
-		ct.SetGivenName(in.FirstName)
+		ct["givenName"] = *in.FirstName
 	}
 	if in.LastName != nil {
-		ct.SetSurname(in.LastName)
+		ct["surname"] = *in.LastName
 	}
 	if in.Emails != nil {
 		if len(*in.Emails) == 0 {
-			ct.SetEmailAddresses([]models.EmailAddressable{})
+			ct["emailAddresses"] = []wireEmailAddress{}
 		} else {
 			addrs, err := buildEmailAddresses(*in.Emails)
 			if err != nil {
 				return err
 			}
-			ct.SetEmailAddresses(addrs)
+			ct["emailAddresses"] = addrs
 		}
 	}
 	if in.BusinessPhone != nil {
@@ -430,9 +489,9 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 			if err := ValidatePhone(*in.BusinessPhone); err != nil {
 				return fmt.Errorf("invalid business phone: %w", err)
 			}
-			ct.SetBusinessPhones([]string{*in.BusinessPhone})
+			ct["businessPhones"] = []string{*in.BusinessPhone}
 		} else {
-			ct.SetBusinessPhones([]string{})
+			ct["businessPhones"] = []string{}
 		}
 	}
 	if in.HomePhone != nil {
@@ -440,9 +499,9 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 			if err := ValidatePhone(*in.HomePhone); err != nil {
 				return fmt.Errorf("invalid home phone: %w", err)
 			}
-			ct.SetHomePhones([]string{*in.HomePhone})
+			ct["homePhones"] = []string{*in.HomePhone}
 		} else {
-			ct.SetHomePhones([]string{})
+			ct["homePhones"] = []string{}
 		}
 	}
 	if in.MobilePhone != nil {
@@ -451,16 +510,16 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 				return fmt.Errorf("invalid mobile phone: %w", err)
 			}
 		}
-		ct.SetMobilePhone(in.MobilePhone)
+		ct["mobilePhone"] = *in.MobilePhone
 	}
 	if in.Company != nil {
-		ct.SetCompanyName(in.Company)
+		ct["companyName"] = *in.Company
 	}
 	if in.JobTitle != nil {
-		ct.SetJobTitle(in.JobTitle)
+		ct["jobTitle"] = *in.JobTitle
 	}
 	if in.Department != nil {
-		ct.SetDepartment(in.Department)
+		ct["department"] = *in.Department
 	}
 	if in.Birthday != nil {
 		if *in.Birthday != "" {
@@ -468,22 +527,22 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 			if err != nil {
 				return err
 			}
-			ct.SetBirthday(&t)
+			ct["birthday"] = t.Format(time.RFC3339)
 		} else {
-			ct.SetBirthday(nil)
+			ct["birthday"] = nil
 		}
 	}
 	if in.PersonalNotes != nil {
-		ct.SetPersonalNotes(in.PersonalNotes)
+		ct["personalNotes"] = *in.PersonalNotes
 	}
 	if in.Manager != nil {
-		ct.SetManager(in.Manager)
+		ct["manager"] = *in.Manager
 	}
 	if in.MiddleName != nil {
-		ct.SetMiddleName(in.MiddleName)
+		ct["middleName"] = *in.MiddleName
 	}
 	if in.NickName != nil {
-		ct.SetNickName(in.NickName)
+		ct["nickName"] = *in.NickName
 	}
 	if in.Categories != nil {
 		if len(*in.Categories) > 0 {
@@ -491,18 +550,10 @@ func applyContactUpdateFields(ct models.Contactable, in *ContactUpdateInput) err
 				return err
 			}
 		}
-		ct.SetCategories(*in.Categories)
+		ct["categories"] = *in.Categories
 	}
 	if in.Address != nil {
-		addr := buildPhysicalAddressComplete(in.Address)
-		switch in.AddressType {
-		case "home":
-			ct.SetHomeAddress(addr)
-		case "other":
-			ct.SetOtherAddress(addr)
-		default:
-			ct.SetBusinessAddress(addr)
-		}
+		ct[contactAddressProperty(in.AddressType)] = buildPhysicalAddressComplete(in.Address)
 	}
 	return nil
 }
@@ -515,16 +566,19 @@ func (c *Client) UpdateContact(ctx context.Context, target, contactID string, in
 		return nil, err
 	}
 
-	ct := models.NewContact()
+	ct := map[string]any{"@odata.type": contactODataType}
 	if err := applyContactUpdateFields(ct, in); err != nil {
 		return nil, err
 	}
 
-	updated, err := c.targetUser(target).Contacts().ByContactId(contactID).Patch(ctx, ct, nil)
-	if err != nil {
+	var updated *contactWire
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPatch, path: userPath(target, "contacts", contactID), body: ct}, &updated); err != nil {
 		return nil, mailboxError("updating contact", target, contactsGrantHint, err)
 	}
-	contact := convertContact(updated)
+	if updated == nil {
+		return nil, fmt.Errorf("updating contact: %w", errNilResponse)
+	}
+	contact := contactFromWire(*updated)
 	return &contact, nil
 }
 
@@ -535,7 +589,7 @@ func (c *Client) DeleteContact(ctx context.Context, target, contactID string) er
 	if err := validateID(contactID, "contact ID"); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Contacts().ByContactId(contactID).Delete(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "contacts", contactID)}, nil)
 	if err != nil {
 		return mailboxError("deleting contact", target, contactsGrantHint, err)
 	}
@@ -555,31 +609,84 @@ func (c *Client) SearchContacts(ctx context.Context, target, query string, top i
 	escaped := strings.ReplaceAll(query, "'", "''")
 	filter := fmt.Sprintf("startswith(displayName,'%s') or startswith(givenName,'%s') or startswith(surname,'%s')", escaped, escaped, escaped)
 
-	queryParams := &users.ItemContactsRequestBuilderGetQueryParameters{
-		Top:    &top,
-		Filter: &filter,
-		Select: contactSelectFields,
-	}
+	params := url.Values{}
+	params.Set("$top", strconv.Itoa(int(top)))
+	params.Set("$filter", filter)
+	params.Set("$select", strings.Join(contactSelectFields, ","))
 
-	config := &users.ItemContactsRequestBuilderGetRequestConfiguration{
-		QueryParameters: queryParams,
-	}
-
-	resp, err := c.targetUser(target).Contacts().Get(ctx, config)
-	if err != nil {
+	var resp *collectionPage[contactWire]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "contacts"), query: params}, &resp); err != nil {
 		return nil, fmt.Errorf("searching contacts: %w", err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("searching contacts: %w", errNilResponse)
 	}
 
-	contacts := make([]Contact, 0, len(resp.GetValue()))
-	for _, ct := range resp.GetValue() {
-		contacts = append(contacts, convertContact(ct))
+	contacts := make([]Contact, 0, len(resp.Value))
+	for _, ct := range resp.Value {
+		contacts = append(contacts, contactFromWire(ct))
 	}
 	return contacts, nil
 }
 
+// contactAddressFromWire returns nil for a missing address or one with every
+// part empty.
+func contactAddressFromWire(addr *contactWireAddress) *Address {
+	if addr == nil || *addr == (contactWireAddress{}) {
+		return nil
+	}
+	a := Address(*addr)
+	return &a
+}
+
+func contactFromWire(ct contactWire) Contact {
+	contact := Contact{
+		ID:               ct.ID,
+		ChangeKey:        ct.ChangeKey,
+		DisplayName:      ct.DisplayName,
+		FirstName:        ct.GivenName,
+		LastName:         ct.Surname,
+		MiddleName:       ct.MiddleName,
+		NickName:         ct.NickName,
+		BusinessPhones:   ct.BusinessPhones,
+		HomePhones:       ct.HomePhones,
+		MobilePhone:      ct.MobilePhone,
+		ImAddresses:      ct.ImAddresses,
+		Company:          ct.CompanyName,
+		JobTitle:         ct.JobTitle,
+		Department:       ct.Department,
+		OfficeLocation:   ct.OfficeLocation,
+		Profession:       ct.Profession,
+		Manager:          ct.Manager,
+		AssistantName:    ct.AssistantName,
+		PersonalNotes:    ct.PersonalNotes,
+		SpouseName:       ct.SpouseName,
+		Children:         ct.Children,
+		Categories:       ct.Categories,
+		BusinessHomePage: ct.BusinessHomePage,
+		BusinessAddress:  contactAddressFromWire(ct.BusinessAddress),
+		HomeAddress:      contactAddressFromWire(ct.HomeAddress),
+		OtherAddress:     contactAddressFromWire(ct.OtherAddress),
+	}
+	if ct.CreatedDateTime != nil {
+		contact.CreatedAt = time.Time(*ct.CreatedDateTime).Format(time.RFC3339)
+	}
+	if ct.LastModifiedDateTime != nil {
+		contact.ModifiedAt = time.Time(*ct.LastModifiedDateTime).Format(time.RFC3339)
+	}
+	for _, e := range ct.EmailAddresses {
+		if e.Address != "" {
+			contact.Emails = append(contact.Emails, e.Address)
+		}
+	}
+	if ct.Birthday != nil {
+		contact.Birthday = time.Time(*ct.Birthday).Format("2006-01-02")
+	}
+	return contact
+}
+
+// convertAddress and convertContact map the Graph SDK's models for delta.go,
+// which still uses the SDK.
 func convertAddress(addr models.PhysicalAddressable) *Address {
 	if addr == nil {
 		return nil
