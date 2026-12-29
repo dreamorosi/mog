@@ -153,7 +153,7 @@ type driveWireItemReference struct {
 	ID      string `json:"id,omitempty"`
 }
 
-func driveInfoFromWire(d driveWireDrive) DriveInfo {
+func driveInfoFromWire(d *driveWireDrive) DriveInfo {
 	info := DriveInfo{
 		ID:        d.ID,
 		Name:      d.Name,
@@ -173,7 +173,7 @@ func driveInfoFromWire(d driveWireDrive) DriveInfo {
 	return info
 }
 
-func driveItemFromWire(d driveWireItem) DriveItem {
+func driveItemFromWire(d *driveWireItem) DriveItem {
 	item := DriveItem{
 		ID:          d.ID,
 		Name:        d.Name,
@@ -287,8 +287,8 @@ func (c *Client) listDriveItems(ctx context.Context, action string, req apiReque
 		return nil, fmt.Errorf("%s: %w", action, errNilResponse)
 	}
 	result := make([]DriveItem, 0, len(page.Value))
-	for _, d := range page.Value {
-		result = append(result, driveItemFromWire(d))
+	for i := range page.Value {
+		result = append(result, driveItemFromWire(&page.Value[i]))
 	}
 	return result, nil
 }
@@ -299,7 +299,7 @@ func (c *Client) driveItemRequest(ctx context.Context, action string, req apiReq
 	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, scopeUpgradeError(action, err)
 	}
-	item := driveItemFromWire(resp)
+	item := driveItemFromWire(&resp)
 	return &item, nil
 }
 
@@ -313,8 +313,8 @@ func (c *Client) ListDrives(ctx context.Context) ([]DriveInfo, error) {
 		return nil, fmt.Errorf("listing drives: %w", errNilResponse)
 	}
 	result := make([]DriveInfo, 0, len(page.Value))
-	for _, d := range page.Value {
-		result = append(result, driveInfoFromWire(d))
+	for i := range page.Value {
+		result = append(result, driveInfoFromWire(&page.Value[i]))
 	}
 	return result, nil
 }
@@ -332,7 +332,7 @@ func (c *Client) GetDrive(ctx context.Context, driveID string) (*DriveInfo, erro
 	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: path}, &d); err != nil {
 		return nil, scopeUpgradeError("getting drive", err)
 	}
-	info := driveInfoFromWire(d)
+	info := driveInfoFromWire(&d)
 	return &info, nil
 }
 
@@ -483,10 +483,9 @@ func (c *Client) UploadSmallFile(ctx context.Context, driveID, remotePath string
 		content = []byte{}
 	}
 	return c.driveItemRequest(ctx, "uploading file", apiRequest{
-		method:      http.MethodPut,
-		path:        driveRootPath(driveID, strings.Trim(remotePath, "/")) + "/content?@microsoft.graph.conflictBehavior=" + driveConflictBehavior(replace),
-		rawBody:     content,
-		contentType: "application/octet-stream",
+		method: http.MethodPut,
+		path:   driveRootPath(driveID, strings.Trim(remotePath, "/")) + "/content?@microsoft.graph.conflictBehavior=" + driveConflictBehavior(replace),
+		raw:    &rawBody{data: content, contentType: "application/octet-stream"},
 	})
 }
 

@@ -21,7 +21,7 @@ type mailRequest struct {
 	body        []byte
 }
 
-func (r mailRequest) json(t *testing.T) map[string]any {
+func (r *mailRequest) json(t *testing.T) map[string]any {
 	t.Helper()
 	var got map[string]any
 	if err := json.Unmarshal(r.body, &got); err != nil {
@@ -62,7 +62,7 @@ func mailJSON(t *testing.T, raw string) map[string]any {
 	return v
 }
 
-func assertMailRequest(t *testing.T, got mailRequest, method, path string, wantBody string) {
+func assertMailRequest(t *testing.T, got *mailRequest, method, path, wantBody string) {
 	t.Helper()
 	if got.method != method || got.path != path {
 		t.Errorf("request = %s %s, want %s %s", got.method, got.path, method, path)
@@ -100,7 +100,7 @@ func TestSendMessageSendsTheSDKRequestBody(t *testing.T) {
 	if len(*requests) != 1 {
 		t.Fatalf("requests = %d, want 1", len(*requests))
 	}
-	got := (*requests)[0]
+	got := &(*requests)[0]
 	assertMailRequest(t, got, http.MethodPost, "/v1.0/users/shared%40example.com/sendMail", `{
 		"Message": {
 			"@odata.type": "#microsoft.graph.message",
@@ -125,7 +125,7 @@ func TestSendMessageMinimalBodyKeepsEmptyRecipientList(t *testing.T) {
 	if err := client.SendMessage(context.Background(), "", &SendMessageOptions{}); err != nil {
 		t.Fatalf("SendMessage: %v", err)
 	}
-	assertMailRequest(t, (*requests)[0], http.MethodPost, "/v1.0/me/sendMail", `{
+	assertMailRequest(t, &(*requests)[0], http.MethodPost, "/v1.0/me/sendMail", `{
 		"Message": {"@odata.type": "#microsoft.graph.message", "subject": "", "body": {"contentType": "text", "content": ""}, "toRecipients": []},
 		"SaveToSentItems": true
 	}`)
@@ -162,7 +162,7 @@ func TestMessagePatchesSendTheSDKBodies(t *testing.T) {
 			if len(*requests) != 1 {
 				t.Fatalf("requests = %d, want 1", len(*requests))
 			}
-			assertMailRequest(t, (*requests)[0], http.MethodPatch, "/v1.0/me/messages/m1", tc.want)
+			assertMailRequest(t, &(*requests)[0], http.MethodPatch, "/v1.0/me/messages/m1", tc.want)
 		})
 	}
 }
@@ -189,7 +189,7 @@ func TestMoveMessageSendsDestinationWithImmutableIDs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("MoveMessage: %v", err)
 	}
-	got := (*requests)[0]
+	got := &(*requests)[0]
 	assertMailRequest(t, got, http.MethodPost, "/v1.0/users/shared%40example.com/messages/m1/move", `{"DestinationId":"archive"}`)
 	if !reflect.DeepEqual(got.prefer, []string{`IdType="ImmutableId"`}) {
 		t.Errorf("Prefer = %q, want the immutable ID preference", got.prefer)
@@ -234,7 +234,7 @@ func TestReplyAndForwardSendPascalCaseActionBodies(t *testing.T) {
 			if err := tc.call(client); err != nil {
 				t.Fatalf("call: %v", err)
 			}
-			assertMailRequest(t, (*requests)[0], http.MethodPost, tc.path, tc.want)
+			assertMailRequest(t, &(*requests)[0], http.MethodPost, tc.path, tc.want)
 		})
 	}
 }
@@ -256,7 +256,7 @@ func TestHTMLReplyDraftCreatesWithEmptyJSONBody(t *testing.T) {
 	if len(create.body) != 0 || create.contentType != "application/json" {
 		t.Errorf("createReply body = %q with Content-Type %q, want an empty JSON body", create.body, create.contentType)
 	}
-	assertMailRequest(t, (*requests)[1], http.MethodPatch, "/v1.0/me/messages/draft-id",
+	assertMailRequest(t, &(*requests)[1], http.MethodPatch, "/v1.0/me/messages/draft-id",
 		`{"@odata.type":"#microsoft.graph.message","subject":"Re: Hi","body":{"contentType":"html","content":"<html><body><p>x</p></body></html>"}}`)
 }
 
@@ -268,7 +268,7 @@ func TestGetWellKnownMailFolderMapsFolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetWellKnownMailFolder: %v", err)
 	}
-	assertMailRequest(t, (*requests)[0], http.MethodGet, "/v1.0/users/shared%40example.com/mailFolders/inbox", "")
+	assertMailRequest(t, &(*requests)[0], http.MethodGet, "/v1.0/users/shared%40example.com/mailFolders/inbox", "")
 	want := &MailFolder{ID: "wk-id", WellKnownName: "inbox", DisplayName: "Inbox", TotalCount: 3, UnreadCount: 2, ChildFolderCount: 1, ParentFolderID: "root"}
 	if !reflect.DeepEqual(folder, want) {
 		t.Errorf("folder = %#v, want %#v", folder, want)
@@ -284,7 +284,7 @@ func TestListDraftsRequestsAndMapsDrafts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListDrafts: %v", err)
 	}
-	got := (*requests)[0]
+	got := &(*requests)[0]
 	assertMailRequest(t, got, http.MethodGet, "/v1.0/me/mailFolders/drafts/messages", "")
 	if got.query != "$select=id,subject,toRecipients,ccRecipients,bccRecipients,body,createdDateTime&$top=25" {
 		t.Errorf("query = %q, want drafts select and default top", got.query)
@@ -308,11 +308,11 @@ func TestDeleteDraftChecksThenDeletes(t *testing.T) {
 	if len(*requests) != 2 {
 		t.Fatalf("requests = %d, want 2", len(*requests))
 	}
-	assertMailRequest(t, (*requests)[0], http.MethodGet, "/v1.0/users/shared%40example.com/messages/d1", "")
+	assertMailRequest(t, &(*requests)[0], http.MethodGet, "/v1.0/users/shared%40example.com/messages/d1", "")
 	if (*requests)[0].query != "$select=isDraft" {
 		t.Errorf("draft check query = %q, want $select=isDraft", (*requests)[0].query)
 	}
-	assertMailRequest(t, (*requests)[1], http.MethodDelete, "/v1.0/users/shared%40example.com/messages/d1", "")
+	assertMailRequest(t, &(*requests)[1], http.MethodDelete, "/v1.0/users/shared%40example.com/messages/d1", "")
 }
 
 func TestDeleteDraftRefusesANonDraft(t *testing.T) {
@@ -373,7 +373,7 @@ func TestGetMessagesBatchSendsTheSDKBatchShape(t *testing.T) {
 	if _, err := client.GetMessagesBatch(context.Background(), "shared@example.com", []string{"one"}, MessageBodyText); err != nil {
 		t.Fatalf("GetMessagesBatch: %v", err)
 	}
-	got := (*requests)[0]
+	got := &(*requests)[0]
 	if got.method != http.MethodPost || got.path != "/v1.0/$batch" || got.contentType != "application/json" {
 		t.Errorf("request = %s %s (%s), want a JSON POST to /$batch", got.method, got.path, got.contentType)
 	}
@@ -404,7 +404,7 @@ func TestGetMessageMIMEAcceptsRawContent(t *testing.T) {
 	if _, err := client.GetMessageMIME(context.Background(), "", "m1"); err != nil {
 		t.Fatalf("GetMessageMIME: %v", err)
 	}
-	got := (*requests)[0]
+	got := &(*requests)[0]
 	if got.path != "/v1.0/me/messages/m1/$value" || got.accept != "application/octet-stream, application/json" {
 		t.Errorf("request = %s (Accept %q), want the message $value with the SDK's Accept", got.path, got.accept)
 	}

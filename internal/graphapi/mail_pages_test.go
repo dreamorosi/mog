@@ -646,11 +646,11 @@ func assertMessageIDs(t *testing.T, got []mailWireMessage, want ...string) {
 	if len(got) != len(want) {
 		t.Fatalf("message count = %d, want %d", len(got), len(want))
 	}
-	for i, message := range got {
-		if message.ID == "" {
+	for i := range got {
+		if got[i].ID == "" {
 			t.Fatalf("message %d has no ID", i)
 		}
-		if actual := message.ID; actual != want[i] {
+		if actual := got[i].ID; actual != want[i] {
 			t.Errorf("message %d ID = %q, want %q", i, actual, want[i])
 		}
 	}

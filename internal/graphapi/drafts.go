@@ -125,7 +125,7 @@ func (c *Client) CreateDraft(ctx context.Context, target, subject, body string, 
 
 // postDraftAttachment adds attachment to a draft and returns the attachment
 // Graph created, or nil when the response has no body.
-func (c *Client) postDraftAttachment(ctx context.Context, target, draftID string, attachment mailWireFileAttachmentWrite) (*mailWireAttachment, error) {
+func (c *Client) postDraftAttachment(ctx context.Context, target, draftID string, attachment *mailWireFileAttachmentWrite) (*mailWireAttachment, error) {
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}

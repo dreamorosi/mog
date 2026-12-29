@@ -122,7 +122,7 @@ type todoWireList struct {
 }
 
 func (l todoWireList) toTodoList() TodoList {
-	return TodoList{ID: l.ID, DisplayName: l.DisplayName, IsOwner: l.IsOwner}
+	return TodoList(l)
 }
 
 type todoWireTask struct {
@@ -178,7 +178,7 @@ type todoWireAttachment struct {
 	ContentBytes *string `json:"contentBytes"`
 }
 
-func (a todoWireAttachment) toTodoAttachment() TodoAttachment {
+func (a *todoWireAttachment) toTodoAttachment() TodoAttachment {
 	return TodoAttachment{ID: a.ID, Name: a.Name, ContentType: a.ContentType, Size: a.Size}
 }
 
@@ -204,7 +204,7 @@ type todoWireLinkedResource struct {
 	WebURL          string `json:"webUrl"`
 }
 
-func (r todoWireLinkedResource) toTodoLinkedResource() TodoLinkedResource {
+func (r *todoWireLinkedResource) toTodoLinkedResource() TodoLinkedResource {
 	return TodoLinkedResource{
 		ID:              r.ID,
 		DisplayName:     r.DisplayName,
@@ -308,8 +308,8 @@ func (c *Client) ListTodoTasks(ctx context.Context, target, listID string, top i
 	}
 
 	result := make([]TodoTask, 0, len(resp.Value))
-	for _, t := range resp.Value {
-		result = append(result, todoConvertTask(t))
+	for i := range resp.Value {
+		result = append(result, todoConvertTask(&resp.Value[i]))
 	}
 	return result, nil
 }
@@ -331,7 +331,7 @@ func (c *Client) GetTodoTask(ctx context.Context, target, listID, taskID string)
 		return nil, fmt.Errorf("getting todo task: %w", errNilResponse)
 	}
 
-	task := todoConvertTask(*t)
+	task := todoConvertTask(t)
 	return &task, nil
 }
 
@@ -414,7 +414,7 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		return nil, fmt.Errorf("creating todo task: %w", errNilResponse)
 	}
 
-	result := todoConvertTask(*resp)
+	result := todoConvertTask(resp)
 	return &result, nil
 }
 
@@ -522,7 +522,7 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		return nil, fmt.Errorf("updating todo task: %w", errNilResponse)
 	}
 
-	result := todoConvertTask(*resp)
+	result := todoConvertTask(resp)
 	return &result, nil
 }
 
@@ -569,7 +569,7 @@ func todoKnownImportance(importance string) string {
 	return ""
 }
 
-func todoConvertTask(t todoWireTask) TodoTask {
+func todoConvertTask(t *todoWireTask) TodoTask {
 	task := TodoTask{
 		ID:             t.ID,
 		Title:          t.Title,

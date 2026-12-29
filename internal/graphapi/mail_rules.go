@@ -62,8 +62,8 @@ func (c *Client) ListMailRules(ctx context.Context, target string) ([]MailRule, 
 	}
 
 	rules := make([]MailRule, 0, len(page.Value))
-	for _, r := range page.Value {
-		rules = append(rules, convertMailRule(r))
+	for i := range page.Value {
+		rules = append(rules, convertMailRule(&page.Value[i]))
 	}
 	return rules, nil
 }
@@ -135,7 +135,7 @@ func (c *Client) CreateMailRule(ctx context.Context, target, name, from, subject
 		return nil, fmt.Errorf("creating mail rule: %w", errNilResponse)
 	}
 
-	result := convertMailRule(*created)
+	result := convertMailRule(created)
 	return &result, nil
 }
 
@@ -152,7 +152,7 @@ func (c *Client) DeleteMailRule(ctx context.Context, target, ruleID string) erro
 	return nil
 }
 
-func convertMailRule(r settingsRule) MailRule {
+func convertMailRule(r *settingsRule) MailRule {
 	rule := MailRule{
 		ID:          r.ID,
 		DisplayName: r.DisplayName,
