@@ -2,23 +2,22 @@ package graphapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
-
-	abs "github.com/microsoft/kiota-abstractions-go"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
-// maxPageSizeHeaders expresses a delta page-size preference. The /delta
+// maxPageSizeHeader expresses a delta page-size preference. The /delta
 // endpoints reject the $top query option (page size can't be guaranteed across
 // change tracking), so the size is requested via the Prefer header instead.
-func maxPageSizeHeaders(top int32) *abs.RequestHeaders {
+func maxPageSizeHeader(top int32) http.Header {
 	if top <= 0 {
 		return nil
 	}
-	h := abs.NewRequestHeaders()
-	h.Add("Prefer", fmt.Sprintf("odata.maxpagesize=%d", top))
-	return h
+	return http.Header{preferHeader: {fmt.Sprintf("odata.maxpagesize=%d", top)}}
 }
 
 // Delta sync wraps Microsoft Graph's /delta endpoints for mail, calendar, and
@@ -53,28 +52,6 @@ type ContactDelta struct {
 	Removed bool `json:"removed,omitempty"`
 }
 
-// deltaLinker is satisfied by every delta GET response (via the SDK's
-// BaseDeltaFunctionResponse) and exposes the continuation links.
-type deltaLinker interface {
-	GetOdataDeltaLink() *string
-	GetOdataNextLink() *string
-}
-
-// deltaPageFrom picks the continuation token: a deltaLink means caught up, a
-// nextLink means more pages remain now.
-func deltaPageFrom(r deltaLinker) DeltaPage {
-	if r == nil {
-		return DeltaPage{Complete: true}
-	}
-	if dl := r.GetOdataDeltaLink(); dl != nil && *dl != "" {
-		return DeltaPage{Token: *dl, Complete: true}
-	}
-	if nl := r.GetOdataNextLink(); nl != nil && *nl != "" {
-		return DeltaPage{Token: *nl, Complete: false}
-	}
-	return DeltaPage{Complete: true}
-}
-
 // graphAPIHosts are the Microsoft Graph endpoints continuations may target. A
 // continuation is a full Graph URL replayed with the authenticated adapter, so
 // it must be validated before use to avoid bearer-token exfiltration.
@@ -85,12 +62,52 @@ var graphAPIHosts = map[string]bool{
 	"microsoftgraph.chinacloudapi.cn": true, // 21Vianet (China)
 }
 
-func isRemoved(additionalData map[string]any) bool {
-	if additionalData == nil {
-		return false
+// deltaWireItem is one entry of a delta page: the resource, and whether Graph
+// marked it "@removed" (a deletion, with only the ID populated).
+type deltaWireItem[T any] struct {
+	item    T
+	removed bool
+}
+
+func (d *deltaWireItem[T]) UnmarshalJSON(data []byte) error {
+	var marker struct {
+		Removed json.RawMessage `json:"@removed"`
 	}
-	_, ok := additionalData["@removed"]
-	return ok
+	if err := json.Unmarshal(data, &marker); err != nil {
+		return err
+	}
+	d.removed = marker.Removed != nil
+	return json.Unmarshal(data, &d.item)
+}
+
+// getDelta fetches one delta page. An empty token starts a sync at initial
+// (the SDK called the function as "delta()") with query; otherwise token,
+// already validated against its scope, is requested as is.
+func getDelta[T any](ctx context.Context, c *Client, initial string, query url.Values, token string, header http.Header, action string) ([]deltaWireItem[T], DeltaPage, error) {
+	req := apiRequest{method: http.MethodGet, path: initial + "()", query: query, header: header}
+	if token != "" {
+		req = apiRequest{method: http.MethodGet, path: token, header: header}
+	}
+	var page *collectionPage[deltaWireItem[T]]
+	if err := c.rest.do(ctx, req, &page); err != nil {
+		return nil, DeltaPage{}, err
+	}
+	if page == nil {
+		return nil, DeltaPage{}, fmt.Errorf("%s: %w", action, errNilResponse)
+	}
+	return page.Value, deltaPageFrom(page.DeltaLink, page.NextLink), nil
+}
+
+// deltaPageFrom picks the continuation token: a deltaLink means caught up, a
+// nextLink means more pages remain now.
+func deltaPageFrom(deltaLink, nextLink string) DeltaPage {
+	if deltaLink != "" {
+		return DeltaPage{Token: deltaLink, Complete: true}
+	}
+	if nextLink != "" {
+		return DeltaPage{Token: nextLink, Complete: false}
+	}
+	return DeltaPage{Complete: true}
 }
 
 // mailDeltaSelect is the field set requested on the first delta call. Graph bakes
@@ -108,97 +125,67 @@ func (c *Client) DeltaMessages(ctx context.Context, target, folderID, token stri
 	if folderID == "" {
 		folderID = "inbox"
 	}
-	var resp users.ItemMailFoldersItemMessagesDeltaGetResponseable
-	var err error
-	if token == "" {
-		cfg := &users.ItemMailFoldersItemMessagesDeltaRequestBuilderGetRequestConfiguration{
-			Headers:         c.messageIDHeaders(maxPageSizeHeaders(top)),
-			QueryParameters: &users.ItemMailFoldersItemMessagesDeltaRequestBuilderGetQueryParameters{Select: mailDeltaSelect},
-		}
-		resp, err = c.targetUser(target).MailFolders().ByMailFolderId(folderID).Messages().Delta().GetAsDeltaGetResponse(ctx, cfg)
-	} else {
+	if token != "" {
 		if err := validateGraphContinuation(token, mailMessagesDeltaScope(target, folderID)); err != nil {
 			return nil, DeltaPage{}, err
 		}
-		rb := users.NewItemMailFoldersItemMessagesDeltaRequestBuilder(token, c.inner.GetAdapter())
-		cfg := &users.ItemMailFoldersItemMessagesDeltaRequestBuilderGetRequestConfiguration{Headers: c.messageIDHeaders(maxPageSizeHeaders(top))}
-		resp, err = rb.GetAsDeltaGetResponse(ctx, cfg)
 	}
+	query := url.Values{"$select": {strings.Join(mailDeltaSelect, ",")}}
+	page, cursor, err := getDelta[mailWireMessage](ctx, c, userPath(target, "mailFolders", folderID, "messages", "delta"),
+		query, token, c.immutableIDHeader(maxPageSizeHeader(top)), "delta messages")
 	if err != nil {
 		return nil, DeltaPage{}, err
 	}
-	if resp == nil {
-		return nil, DeltaPage{}, fmt.Errorf("delta messages: %w", errNilResponse)
+	items := make([]MailDelta, 0, len(page))
+	for i := range page {
+		items = append(items, MailDelta{MailMessage: mailMessageFromWire(&page[i].item), Removed: page[i].removed})
 	}
-	items := make([]MailDelta, 0, len(resp.GetValue()))
-	for _, m := range resp.GetValue() {
-		items = append(items, MailDelta{MailMessage: convertMessage(m), Removed: isRemoved(m.GetAdditionalData())})
-	}
-	return items, deltaPageFrom(resp), nil
+	return items, cursor, nil
 }
 
 // DeltaCalendarView returns event changes in [start, end] since token. The
 // window is required for the initial sync; on resume the token already encodes
 // it, so start/end are ignored. Pass an empty token to start a fresh sync.
 func (c *Client) DeltaCalendarView(ctx context.Context, target, token string, start, end time.Time, top int32) ([]CalendarDelta, DeltaPage, error) {
-	var resp users.ItemCalendarViewDeltaGetResponseable
-	var err error
-	if token == "" {
-		s := start.UTC().Format(time.RFC3339)
-		e := end.UTC().Format(time.RFC3339)
-		// Graph calendar-view delta does not support $select.
-		qp := &users.ItemCalendarViewDeltaRequestBuilderGetQueryParameters{StartDateTime: &s, EndDateTime: &e}
-		cfg := &users.ItemCalendarViewDeltaRequestBuilderGetRequestConfiguration{QueryParameters: qp, Headers: maxPageSizeHeaders(top)}
-		resp, err = c.targetUser(target).CalendarView().Delta().GetAsDeltaGetResponse(ctx, cfg)
-	} else {
+	if token != "" {
 		if err := validateGraphContinuation(token, calendarViewDeltaScope(target)); err != nil {
 			return nil, DeltaPage{}, err
 		}
-		rb := users.NewItemCalendarViewDeltaRequestBuilder(token, c.inner.GetAdapter())
-		cfg := &users.ItemCalendarViewDeltaRequestBuilderGetRequestConfiguration{Headers: maxPageSizeHeaders(top)}
-		resp, err = rb.GetAsDeltaGetResponse(ctx, cfg)
 	}
+	// Graph calendar-view delta does not support $select.
+	query := url.Values{
+		"startDateTime": {start.UTC().Format(time.RFC3339)},
+		"endDateTime":   {end.UTC().Format(time.RFC3339)},
+	}
+	page, cursor, err := getDelta[calendarWireEvent](ctx, c, userPath(target, "calendarView", "delta"),
+		query, token, maxPageSizeHeader(top), "delta calendar view")
 	if err != nil {
 		return nil, DeltaPage{}, err
 	}
-	if resp == nil {
-		return nil, DeltaPage{}, fmt.Errorf("delta calendar view: %w", errNilResponse)
+	items := make([]CalendarDelta, 0, len(page))
+	for i := range page {
+		items = append(items, CalendarDelta{CalendarEvent: calendarEventFromWire(&page[i].item), Removed: page[i].removed})
 	}
-	items := make([]CalendarDelta, 0, len(resp.GetValue()))
-	for _, e := range resp.GetValue() {
-		items = append(items, CalendarDelta{CalendarEvent: convertEvent(e), Removed: isRemoved(e.GetAdditionalData())})
-	}
-	return items, deltaPageFrom(resp), nil
+	return items, cursor, nil
 }
 
 // DeltaContacts returns contact changes since token. Pass an empty token to
 // start a fresh sync.
 func (c *Client) DeltaContacts(ctx context.Context, target, token string, top int32) ([]ContactDelta, DeltaPage, error) {
-	var resp users.ItemContactsDeltaGetResponseable
-	var err error
-	if token == "" {
-		cfg := &users.ItemContactsDeltaRequestBuilderGetRequestConfiguration{
-			Headers:         maxPageSizeHeaders(top),
-			QueryParameters: &users.ItemContactsDeltaRequestBuilderGetQueryParameters{Select: contactSelectFields},
-		}
-		resp, err = c.targetUser(target).Contacts().Delta().GetAsDeltaGetResponse(ctx, cfg)
-	} else {
+	if token != "" {
 		if err := validateGraphContinuation(token, contactsDeltaScope(target)); err != nil {
 			return nil, DeltaPage{}, err
 		}
-		rb := users.NewItemContactsDeltaRequestBuilder(token, c.inner.GetAdapter())
-		cfg := &users.ItemContactsDeltaRequestBuilderGetRequestConfiguration{Headers: maxPageSizeHeaders(top)}
-		resp, err = rb.GetAsDeltaGetResponse(ctx, cfg)
 	}
+	query := url.Values{"$select": {strings.Join(contactSelectFields, ",")}}
+	page, cursor, err := getDelta[contactWire](ctx, c, userPath(target, "contacts", "delta"),
+		query, token, maxPageSizeHeader(top), "delta contacts")
 	if err != nil {
 		return nil, DeltaPage{}, err
 	}
-	if resp == nil {
-		return nil, DeltaPage{}, fmt.Errorf("delta contacts: %w", errNilResponse)
+	items := make([]ContactDelta, 0, len(page))
+	for i := range page {
+		items = append(items, ContactDelta{Contact: contactFromWire(page[i].item), Removed: page[i].removed})
 	}
-	items := make([]ContactDelta, 0, len(resp.GetValue()))
-	for _, ct := range resp.GetValue() {
-		items = append(items, ContactDelta{Contact: convertContact(ct), Removed: isRemoved(ct.GetAdditionalData())})
-	}
-	return items, deltaPageFrom(resp), nil
+	return items, cursor, nil
 }

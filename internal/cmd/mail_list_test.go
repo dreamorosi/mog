@@ -12,10 +12,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 
 	"github.com/dreamorosi/mog/internal/graphapi"
 )
@@ -599,8 +595,8 @@ func (f mailListRoundTrip) RoundTrip(req *http.Request) (*http.Response, error) 
 
 type mailListCredential struct{}
 
-func (mailListCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "test-token", ExpiresOn: time.Now().Add(time.Hour)}, nil
+func (mailListCredential) Token(context.Context) (string, error) {
+	return "test-token", nil
 }
 
 func firstJSONMessage(t *testing.T, output string) map[string]any {

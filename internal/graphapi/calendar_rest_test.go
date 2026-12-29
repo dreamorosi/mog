@@ -183,11 +183,11 @@ func TestCalendarRecurrenceFormatting(t *testing.T) {
 		{`{"pattern":{"interval":3}}`, ""},
 		{`{}`, ""},
 	} {
-		var r calendarWireRecurrence
+		var r wireRecurrence
 		if err := json.Unmarshal([]byte(tc.recurrence), &r); err != nil {
 			t.Fatal(err)
 		}
-		if got := calendarFormatRecurrence(&r); got != tc.want {
+		if got := formatWireRecurrence(&r); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.recurrence, got, tc.want)
 		}
 	}

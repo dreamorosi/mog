@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
 )
 
 // safeSearchQuery matches only alphanumeric, spaces, @, dots, hyphens, underscores.
@@ -682,114 +680,5 @@ func contactFromWire(ct contactWire) Contact {
 	if ct.Birthday != nil {
 		contact.Birthday = time.Time(*ct.Birthday).Format("2006-01-02")
 	}
-	return contact
-}
-
-// convertAddress and convertContact map the Graph SDK's models for delta.go,
-// which still uses the SDK.
-func convertAddress(addr models.PhysicalAddressable) *Address {
-	if addr == nil {
-		return nil
-	}
-	a := Address{}
-	if addr.GetStreet() != nil {
-		a.Street = *addr.GetStreet()
-	}
-	if addr.GetCity() != nil {
-		a.City = *addr.GetCity()
-	}
-	if addr.GetState() != nil {
-		a.State = *addr.GetState()
-	}
-	if addr.GetPostalCode() != nil {
-		a.PostalCode = *addr.GetPostalCode()
-	}
-	if addr.GetCountryOrRegion() != nil {
-		a.CountryOrRegion = *addr.GetCountryOrRegion()
-	}
-	if a == (Address{}) {
-		return nil
-	}
-	return &a
-}
-
-func convertContact(ct models.Contactable) Contact {
-	contact := Contact{}
-	if ct.GetId() != nil {
-		contact.ID = *ct.GetId()
-	}
-	if ct.GetCreatedDateTime() != nil {
-		contact.CreatedAt = ct.GetCreatedDateTime().Format(time.RFC3339)
-	}
-	if ct.GetLastModifiedDateTime() != nil {
-		contact.ModifiedAt = ct.GetLastModifiedDateTime().Format(time.RFC3339)
-	}
-	if ct.GetChangeKey() != nil {
-		contact.ChangeKey = *ct.GetChangeKey()
-	}
-	if ct.GetDisplayName() != nil {
-		contact.DisplayName = *ct.GetDisplayName()
-	}
-	if ct.GetGivenName() != nil {
-		contact.FirstName = *ct.GetGivenName()
-	}
-	if ct.GetSurname() != nil {
-		contact.LastName = *ct.GetSurname()
-	}
-	if ct.GetMiddleName() != nil {
-		contact.MiddleName = *ct.GetMiddleName()
-	}
-	if ct.GetNickName() != nil {
-		contact.NickName = *ct.GetNickName()
-	}
-	for _, e := range ct.GetEmailAddresses() {
-		if e.GetAddress() != nil {
-			contact.Emails = append(contact.Emails, *e.GetAddress())
-		}
-	}
-	contact.BusinessPhones = ct.GetBusinessPhones()
-	contact.HomePhones = ct.GetHomePhones()
-	if ct.GetMobilePhone() != nil {
-		contact.MobilePhone = *ct.GetMobilePhone()
-	}
-	contact.ImAddresses = ct.GetImAddresses()
-	if ct.GetCompanyName() != nil {
-		contact.Company = *ct.GetCompanyName()
-	}
-	if ct.GetJobTitle() != nil {
-		contact.JobTitle = *ct.GetJobTitle()
-	}
-	if ct.GetDepartment() != nil {
-		contact.Department = *ct.GetDepartment()
-	}
-	if ct.GetOfficeLocation() != nil {
-		contact.OfficeLocation = *ct.GetOfficeLocation()
-	}
-	if ct.GetProfession() != nil {
-		contact.Profession = *ct.GetProfession()
-	}
-	if ct.GetManager() != nil {
-		contact.Manager = *ct.GetManager()
-	}
-	if ct.GetAssistantName() != nil {
-		contact.AssistantName = *ct.GetAssistantName()
-	}
-	if ct.GetBirthday() != nil {
-		contact.Birthday = ct.GetBirthday().Format("2006-01-02")
-	}
-	if ct.GetPersonalNotes() != nil {
-		contact.PersonalNotes = *ct.GetPersonalNotes()
-	}
-	if ct.GetSpouseName() != nil {
-		contact.SpouseName = *ct.GetSpouseName()
-	}
-	contact.Children = ct.GetChildren()
-	contact.Categories = ct.GetCategories()
-	if ct.GetBusinessHomePage() != nil {
-		contact.BusinessHomePage = *ct.GetBusinessHomePage()
-	}
-	contact.BusinessAddress = convertAddress(ct.GetBusinessAddress())
-	contact.HomeAddress = convertAddress(ct.GetHomeAddress())
-	contact.OtherAddress = convertAddress(ct.GetOtherAddress())
 	return contact
 }

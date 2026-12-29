@@ -8,16 +8,16 @@ import (
 	"testing"
 )
 
-// stubPipeline implements khttp.Pipeline, building a canned response inside
-// Next() so the loggingMiddleware can be exercised without a real HTTP round
-// trip. The response is constructed here (rather than passed in) so its Body is
+// stubPipeline is an http.RoundTripper building a canned response inside
+// RoundTrip() so the loggingMiddleware can be exercised without a real HTTP
+// round trip. The response is constructed here (rather than passed in) so its Body is
 // owned end-to-end by the code under test and its single caller.
 type stubPipeline struct {
 	status int
 	body   string
 }
 
-func (p *stubPipeline) Next(req *http.Request, middlewareIndex int) (*http.Response, error) {
+func (p *stubPipeline) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{
 		StatusCode: p.status,
 		Status:     http.StatusText(p.status),
@@ -35,9 +35,9 @@ func TestLoggingMiddlewareRedactsAuthorization(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer super-secret-token")
 	req.Header.Set("Client-Request-Id", "abc-123")
 
-	got, err := mw.Intercept(&stubPipeline{status: http.StatusOK, body: `{"ok":true}`}, 0, req)
+	got, err := roundTrip(mw, &stubPipeline{status: http.StatusOK, body: `{"ok":true}`}, req)
 	if err != nil {
-		t.Fatalf("Intercept returned error: %v", err)
+		t.Fatalf("RoundTrip returned error: %v", err)
 	}
 	defer got.Body.Close()
 
@@ -70,9 +70,9 @@ func TestLoggingMiddlewareBodyDumpOnlyOnError(t *testing.T) {
 			mw := &loggingMiddleware{out: &buf}
 			req, _ := http.NewRequest(http.MethodGet, "https://graph.microsoft.com/v1.0/me", http.NoBody)
 
-			got, err := mw.Intercept(&stubPipeline{status: tc.status, body: tc.body}, 0, req)
+			got, err := roundTrip(mw, &stubPipeline{status: tc.status, body: tc.body}, req)
 			if err != nil {
-				t.Fatalf("Intercept returned error: %v", err)
+				t.Fatalf("RoundTrip returned error: %v", err)
 			}
 			defer got.Body.Close()
 

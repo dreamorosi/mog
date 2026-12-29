@@ -35,10 +35,8 @@ func TestDeltaPageSizePreference(t *testing.T) {
 				for _, stage := range []string{"initial", "nextLink", "deltaLink"} {
 					t.Run(fmt.Sprintf("%s/%s/top=%d/%s", resource.name, target, top, stage), func(t *testing.T) {
 						userPath := "/me"
-						initialUserPath := "/users/me-token-to-replace"
 						if target != "" {
 							userPath = "/users/" + target
-							initialUserPath = userPath
 						}
 						base := "https://graph.microsoft.com/v1.0" + userPath + resource.path
 						token := ""
@@ -72,7 +70,7 @@ func TestDeltaPageSizePreference(t *testing.T) {
 								if got := req.URL.String(); got != token {
 									t.Errorf("continuation URL = %q, want %q", got, token)
 								}
-							} else if wantPath := "/v1.0" + initialUserPath + resource.path + "()"; req.URL.Path != wantPath {
+							} else if wantPath := "/v1.0" + userPath + resource.path + "()"; req.URL.Path != wantPath {
 								t.Errorf("initial path = %q, want %q", req.URL.Path, wantPath)
 							}
 							if req.URL.Query().Has("$top") {

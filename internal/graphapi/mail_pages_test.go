@@ -10,10 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
-	khttp "github.com/microsoft/kiota-http-go"
-	msgraphsdk "github.com/microsoftgraph/msgraph-sdk-go"
 )
 
 func TestListMessagesCollectsPagesWithRequestedShape(t *testing.T) {
@@ -260,20 +256,10 @@ func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req), nil
 }
 
-// testGraphClient calls msgraphsdk.NewGraphServiceClient, which invokes
-// kiota-http-go's EnableBackingStore and writes a global factory without
-// synchronization; callers must not run with t.Parallel() under -race.
+// testGraphClient returns a client whose requests go to responder.
 func testGraphClient(t *testing.T, responder roundTripFunc) *Client {
 	t.Helper()
-	adapter, err := msgraphsdk.NewGraphRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(
-		&absauth.AnonymousAuthenticationProvider{}, nil, nil, &http.Client{
-			Transport: khttp.NewCustomTransportWithParentTransport(responder, khttp.NewHeadersInspectionHandler()),
-		},
-	)
-	if err != nil {
-		t.Fatalf("creating Graph request adapter: %v", err)
-	}
-	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter), rest: testRESTClient(responder)}
+	return &Client{rest: testRESTClient(responder)}
 }
 
 // testRESTClient sends through responder and never sleeps between retries.

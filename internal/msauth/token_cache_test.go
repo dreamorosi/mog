@@ -11,8 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-
 	"github.com/dreamorosi/mog/internal/secrets"
 )
 
@@ -90,12 +88,12 @@ func TestGetCredentialUsesPersistedAccessToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCredential: %v", err)
 	}
-	tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
+	tok, err := cred.Token(context.Background())
 	if err != nil {
-		t.Fatalf("GetToken: %v", err)
+		t.Fatalf("Token: %v", err)
 	}
-	if tok.Token != "at-valid" {
-		t.Errorf("Token = %q, want at-valid", tok.Token)
+	if tok != "at-valid" {
+		t.Errorf("Token = %q, want at-valid", tok)
 	}
 	if tokenCalls.Load() != 0 {
 		t.Errorf("token endpoint called %d times, want 0", tokenCalls.Load())
@@ -146,12 +144,12 @@ func TestGetCredentialRefreshesWhenExpiredOrMissingAccessToken(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GetCredential (first): %v", err)
 			}
-			tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
+			tok, err := cred.Token(context.Background())
 			if err != nil {
-				t.Fatalf("GetToken: %v", err)
+				t.Fatalf("Token: %v", err)
 			}
-			if tok.Token != "at-1" {
-				t.Errorf("Token = %q, want at-1", tok.Token)
+			if tok != "at-1" {
+				t.Errorf("Token = %q, want at-1", tok)
 			}
 			if tokenCalls.Load() != 1 {
 				t.Errorf("token endpoint called %d times, want 1", tokenCalls.Load())
@@ -162,12 +160,12 @@ func TestGetCredentialRefreshesWhenExpiredOrMissingAccessToken(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GetCredential (second): %v", err)
 			}
-			tok2, err := cred2.GetToken(context.Background(), policy.TokenRequestOptions{})
+			tok2, err := cred2.Token(context.Background())
 			if err != nil {
-				t.Fatalf("GetToken (second): %v", err)
+				t.Fatalf("Token (second): %v", err)
 			}
-			if tok2.Token != "at-1" {
-				t.Errorf("second Token = %q, want at-1", tok2.Token)
+			if tok2 != "at-1" {
+				t.Errorf("second Token = %q, want at-1", tok2)
 			}
 			if tokenCalls.Load() != 1 {
 				t.Errorf("token endpoint called %d times after second GetCredential, want 1", tokenCalls.Load())
@@ -210,12 +208,12 @@ func TestCachedTokenCredentialReusesMemoryAndRefreshesOnExpiry(t *testing.T) {
 	// Subsequent GetToken calls must be served purely from memory without touching the store.
 	getsAfterInit := store.gets.Load()
 	for i := 0; i < 5; i++ {
-		tok, err := cached.GetToken(context.Background(), policy.TokenRequestOptions{})
+		tok, err := cached.Token(context.Background())
 		if err != nil {
-			t.Fatalf("GetToken[%d]: %v", i, err)
+			t.Fatalf("Token[%d]: %v", i, err)
 		}
-		if tok.Token != "at-initial" {
-			t.Errorf("GetToken[%d] = %q, want at-initial", i, tok.Token)
+		if tok != "at-initial" {
+			t.Errorf("Token[%d] = %q, want at-initial", i, tok)
 		}
 	}
 	if store.gets.Load() != getsAfterInit {
@@ -235,15 +233,15 @@ func TestCachedTokenCredentialReusesMemoryAndRefreshesOnExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	cached.mu.Lock()
-	cached.token.ExpiresOn = time.Now().Add(2 * time.Minute)
+	cached.expiresOn = time.Now().Add(2 * time.Minute)
 	cached.mu.Unlock()
 
-	tok, err := cached.GetToken(context.Background(), policy.TokenRequestOptions{})
+	tok, err := cached.Token(context.Background())
 	if err != nil {
-		t.Fatalf("GetToken after expiry: %v", err)
+		t.Fatalf("Token after expiry: %v", err)
 	}
-	if tok.Token != "at-refreshed-1" {
-		t.Errorf("refreshed Token = %q, want at-refreshed-1", tok.Token)
+	if tok != "at-refreshed-1" {
+		t.Errorf("refreshed Token = %q, want at-refreshed-1", tok)
 	}
 	if tokenCalls.Load() != 1 {
 		t.Errorf("token endpoint called %d times, want 1", tokenCalls.Load())
@@ -271,9 +269,9 @@ func TestCachedTokenCredentialInvalidatedOnLogout(t *testing.T) {
 		t.Fatalf("GetCachedCredential: %v", err)
 	}
 
-	tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
-	if err != nil || tok.Token != "at-initial" {
-		t.Fatalf("initial GetToken = (%q, %v), want (at-initial, nil)", tok.Token, err)
+	tok, err := cred.Token(context.Background())
+	if err != nil || tok != "at-initial" {
+		t.Fatalf("initial Token = (%q, %v), want (at-initial, nil)", tok, err)
 	}
 
 	// Simulate another process signing out of the same account.
@@ -282,7 +280,7 @@ func TestCachedTokenCredentialInvalidatedOnLogout(t *testing.T) {
 		t.Fatalf("Logout: %v", err)
 	}
 
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err == nil {
+	if _, err := cred.Token(context.Background()); err == nil {
 		t.Fatal("expected GetToken to fail after cross-process Logout, but it returned a cached token")
 	}
 
@@ -299,12 +297,12 @@ func TestCachedTokenCredentialInvalidatedOnLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tok2, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
+	tok2, err := cred.Token(context.Background())
 	if err != nil {
-		t.Fatalf("GetToken after re-login: %v", err)
+		t.Fatalf("Token after re-login: %v", err)
 	}
-	if tok2.Token != "at-relogin" {
-		t.Errorf("Token after re-login = %q, want at-relogin", tok2.Token)
+	if tok2 != "at-relogin" {
+		t.Errorf("Token after re-login = %q, want at-relogin", tok2)
 	}
 }
 
@@ -339,9 +337,9 @@ func TestCachedTokenCredentialInvalidatedOnPartialLogout(t *testing.T) {
 		t.Fatalf("GetCachedCredential: %v", err)
 	}
 
-	tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
-	if err != nil || tok.Token != "at-initial" {
-		t.Fatalf("initial GetToken = (%q, %v), want (at-initial, nil)", tok.Token, err)
+	tok, err := cred.Token(context.Background())
+	if err != nil || tok != "at-initial" {
+		t.Fatalf("initial Token = (%q, %v), want (at-initial, nil)", tok, err)
 	}
 
 	otherProcessAuth := NewAuthenticator(store, testClientID, testTenantID)
@@ -349,7 +347,7 @@ func TestCachedTokenCredentialInvalidatedOnPartialLogout(t *testing.T) {
 		t.Fatal("expected Logout to fail when account file removal fails")
 	}
 
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err == nil {
+	if _, err := cred.Token(context.Background()); err == nil {
 		t.Fatal("expected GetToken to fail after partial Logout deleted the token, even though account file removal failed")
 	}
 }
@@ -374,9 +372,9 @@ func TestCachedTokenCredentialFailsClosedOnEpochReadError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCachedCredential: %v", err)
 	}
-	tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
-	if err != nil || tok.Token != "at-initial" {
-		t.Fatalf("initial GetToken = (%q, %v), want (at-initial, nil)", tok.Token, err)
+	tok, err := cred.Token(context.Background())
+	if err != nil || tok != "at-initial" {
+		t.Fatalf("initial Token = (%q, %v), want (at-initial, nil)", tok, err)
 	}
 
 	// Turn the epoch path into a directory so os.ReadFile fails with EISDIR
@@ -386,7 +384,7 @@ func TestCachedTokenCredentialFailsClosedOnEpochReadError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err == nil {
+	if _, err := cred.Token(context.Background()); err == nil {
 		t.Fatal("expected GetToken to fail closed when reading account epoch fails")
 	}
 
@@ -394,8 +392,8 @@ func TestCachedTokenCredentialFailsClosedOnEpochReadError(t *testing.T) {
 	if err := os.Remove(epochPath); err != nil {
 		t.Fatal(err)
 	}
-	tok2, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
-	if err != nil || tok2.Token != "at-initial" {
-		t.Fatalf("GetToken after recovery = (%q, %v), want (at-initial, nil)", tok2.Token, err)
+	tok2, err := cred.Token(context.Background())
+	if err != nil || tok2 != "at-initial" {
+		t.Fatalf("Token after recovery = (%q, %v), want (at-initial, nil)", tok2, err)
 	}
 }

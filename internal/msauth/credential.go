@@ -5,16 +5,17 @@ import (
 	"fmt"
 	"sync"
 	"time"
-
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 )
 
 const tokenRefreshMargin = 5 * time.Minute
 
-// StaticTokenCredential implements azcore.TokenCredential using a pre-obtained
-// access token. This bridges our OAuth2 device-code flow tokens into the
-// Azure SDK credential system.
+// TokenSource supplies the access token for each Microsoft Graph request.
+type TokenSource interface {
+	Token(ctx context.Context) (string, error)
+}
+
+// StaticTokenCredential is a TokenSource for a pre-obtained access token from
+// our OAuth2 device-code flow.
 type StaticTokenCredential struct {
 	accessToken string
 	expiresOn   time.Time
@@ -29,13 +30,9 @@ func NewStaticTokenCredential(token string, expiresOn time.Time) *StaticTokenCre
 	}
 }
 
-// GetToken returns the static access token. It satisfies the
-// azcore.TokenCredential interface.
-func (c *StaticTokenCredential) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{
-		Token:     c.accessToken,
-		ExpiresOn: c.expiresOn,
-	}, nil
+// Token returns the static access token.
+func (c *StaticTokenCredential) Token(context.Context) (string, error) {
+	return c.accessToken, nil
 }
 
 // Clear overwrites the access token to reduce exposure in memory.
@@ -47,17 +44,18 @@ func (c *StaticTokenCredential) Clear() {
 	c.expiresOn = time.Time{}
 }
 
-// CachedTokenCredential implements azcore.TokenCredential for long-lived
-// callers (such as the MCP server). It caches the active access token in
-// memory and delegates to Authenticator.GetCredential only on first use or
-// when the cached token is within 5 minutes of expiry.
+// CachedTokenCredential is a TokenSource for long-lived callers (such as the
+// MCP server). It caches the active access token in memory and reloads it via
+// the Authenticator only on first use or when the cached token is within 5
+// minutes of expiry.
 type CachedTokenCredential struct {
 	auth  *Authenticator
 	email string
 
-	mu    sync.Mutex
-	token azcore.AccessToken
-	epoch string
+	mu        sync.Mutex
+	token     string
+	expiresOn time.Time
+	epoch     string
 }
 
 // NewCachedTokenCredential creates a CachedTokenCredential bound to auth and email.
@@ -68,36 +66,30 @@ func NewCachedTokenCredential(auth *Authenticator, email string) *CachedTokenCre
 	}
 }
 
-// GetToken returns the cached access token when it is still valid beyond the
+// Token returns the cached access token when it is still valid beyond the
 // refresh margin and no cross-process sign-out or re-login has bumped the
-// account epoch, otherwise reloading via Authenticator.GetCredential.
-func (c *CachedTokenCredential) GetToken(ctx context.Context, opts policy.TokenRequestOptions) (azcore.AccessToken, error) {
+// account epoch, otherwise reloading it from the token store.
+func (c *CachedTokenCredential) Token(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	currentEpoch, err := readAccountEpoch(c.email)
 	if err != nil {
-		c.token = azcore.AccessToken{}
+		c.token, c.expiresOn = "", time.Time{}
 		c.epoch = ""
-		return azcore.AccessToken{}, fmt.Errorf("reading account epoch for %s: %w", c.email, err)
+		return "", fmt.Errorf("reading account epoch for %s: %w", c.email, err)
 	}
-	if c.token.Token != "" && currentEpoch == c.epoch && time.Now().Add(tokenRefreshMargin).Before(c.token.ExpiresOn) {
+	if c.token != "" && currentEpoch == c.epoch && time.Now().Add(tokenRefreshMargin).Before(c.expiresOn) {
 		return c.token, nil
 	}
 
-	cred, err := c.auth.GetCredential(ctx, c.email)
+	cred, err := c.auth.staticCredential(ctx, c.email)
 	if err != nil {
-		c.token = azcore.AccessToken{}
+		c.token, c.expiresOn = "", time.Time{}
 		c.epoch = currentEpoch
-		return azcore.AccessToken{}, err
+		return "", err
 	}
-	tok, err := cred.GetToken(ctx, opts)
-	if err != nil {
-		c.token = azcore.AccessToken{}
-		c.epoch = currentEpoch
-		return azcore.AccessToken{}, err
-	}
-	c.token = tok
+	c.token, c.expiresOn = cred.accessToken, cred.expiresOn
 	c.epoch = currentEpoch
-	return tok, nil
+	return c.token, nil
 }

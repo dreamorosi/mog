@@ -41,7 +41,7 @@ func (c *Client) ListCalendarAttachments(ctx context.Context, target, eventID st
 	}
 	var page *collectionPage[calendarWireAttachment]
 	req := apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID, "attachments")}
-	if _, err := c.calendarDo(ctx, req, calendarAttachmentResponseLimit, &page); err != nil {
+	if _, err := c.rest.doLimited(ctx, req, calendarAttachmentResponseLimit, &page); err != nil {
 		return nil, mailboxError("listing event attachments", target, calendarGrantHint, err)
 	}
 	if page == nil {
@@ -103,7 +103,7 @@ func (c *Client) DownloadCalendarAttachment(ctx context.Context, target, eventID
 
 	var attachment *calendarWireAttachment
 	req := apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID, "attachments", attachmentID)}
-	if _, err := c.calendarDo(ctx, req, calendarAttachmentResponseLimit, &attachment); err != nil {
+	if _, err := c.rest.doLimited(ctx, req, calendarAttachmentResponseLimit, &attachment); err != nil {
 		return nil, nil, mailboxError("downloading event attachment", target, calendarGrantHint, err)
 	}
 	if attachment == nil {

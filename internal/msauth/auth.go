@@ -14,9 +14,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-
 	"github.com/dreamorosi/mog/internal/config"
 	"github.com/dreamorosi/mog/internal/secrets"
 )
@@ -173,10 +170,18 @@ func (a *Authenticator) finishLogin(ctx context.Context, tokenResp *TokenRespons
 	return acctInfo, nil
 }
 
-// GetCredential returns an azcore.TokenCredential for the given email account.
-// It loads the stored token, refreshes it if expired, and returns a
-// StaticTokenCredential suitable for use with the Azure/Microsoft Graph SDKs.
-func (a *Authenticator) GetCredential(ctx context.Context, email string) (azcore.TokenCredential, error) {
+// GetCredential returns a TokenSource for the given email account. It loads
+// the stored token and refreshes it if expired.
+func (a *Authenticator) GetCredential(ctx context.Context, email string) (TokenSource, error) {
+	cred, err := a.staticCredential(ctx, email)
+	if err != nil {
+		return nil, err
+	}
+	return cred, nil
+}
+
+// staticCredential loads the stored token for email, refreshing it if expired.
+func (a *Authenticator) staticCredential(ctx context.Context, email string) (*StaticTokenCredential, error) {
 	// Serialize token refresh per email to prevent concurrent refreshes from
 	// racing on the same keyring entry.
 	mu := emailMutex(email)
@@ -219,14 +224,13 @@ func (a *Authenticator) GetCredential(ctx context.Context, email string) (azcore
 	return NewStaticTokenCredential(tokenData.AccessToken, tokenData.ExpiresAt), nil
 }
 
-// GetCachedCredential returns an azcore.TokenCredential that caches the active
-// access token in memory and delegates to GetCredential only on first use or
-// when the cached token is within 5 minutes of expiry. It eagerly loads (and
-// if necessary refreshes) the initial token so credential errors surface
-// immediately.
-func (a *Authenticator) GetCachedCredential(ctx context.Context, email string) (azcore.TokenCredential, error) {
+// GetCachedCredential returns a TokenSource that caches the active access
+// token in memory and reloads it only on first use or when the cached token is
+// within 5 minutes of expiry. It eagerly loads (and if necessary refreshes) the
+// initial token so credential errors surface immediately.
+func (a *Authenticator) GetCachedCredential(ctx context.Context, email string) (TokenSource, error) {
 	cred := NewCachedTokenCredential(a, email)
-	if _, err := cred.GetToken(ctx, policy.TokenRequestOptions{}); err != nil {
+	if _, err := cred.Token(ctx); err != nil {
 		return nil, err
 	}
 	return cred, nil

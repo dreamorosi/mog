@@ -1,12 +1,7 @@
 package graphapi
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"time"
 )
 
@@ -303,34 +298,4 @@ func mailEmptyJSONBody(req apiRequest) apiRequest {
 	req.rawBody = []byte{}
 	req.contentType = "application/json"
 	return req
-}
-
-// mailDoWithHeaders is c.rest.do that also returns the response headers,
-// which a body-preference request must check. An empty body leaves out
-// untouched.
-func (c *Client) mailDoWithHeaders(ctx context.Context, req apiRequest, out any) (http.Header, error) {
-	return c.mailDoLimited(ctx, req, out, maxResponseBody)
-}
-
-// mailDoLimited decodes a JSON response of up to limit bytes, for a response
-// such as an attachment's contentBytes that may exceed maxResponseBody.
-func (c *Client) mailDoLimited(ctx context.Context, req apiRequest, out any, limit int) (http.Header, error) {
-	resp, err := c.rest.send(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading Graph response: %w", err)
-	}
-	if len(data) > limit {
-		return nil, fmt.Errorf("graph response exceeds %d bytes", limit)
-	}
-	if resp.StatusCode != http.StatusNoContent && len(bytes.TrimSpace(data)) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return nil, fmt.Errorf("decoding Graph response: %w", err)
-		}
-	}
-	return resp.Header, nil
 }

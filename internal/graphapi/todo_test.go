@@ -654,28 +654,28 @@ func TestTodoSingleItemNilResponse(t *testing.T) {
 func TestTodoFormatRecurrence(t *testing.T) {
 	i32 := func(v int32) *int32 { return &v }
 	tests := []struct {
-		pattern *todoWirePattern
+		pattern *wireRecurrencePattern
 		want    string
 	}{
 		{nil, ""},
-		{&todoWirePattern{}, ""},
-		{&todoWirePattern{Type: "hourly"}, ""},
-		{&todoWirePattern{Type: "daily"}, "Daily"},
-		{&todoWirePattern{Type: "daily", Interval: i32(3)}, "Every 3 days"},
-		{&todoWirePattern{Type: "weekly", Interval: i32(1), DaysOfWeek: []string{"tuesday", "holiday"}}, "Weekly on Tuesday, Sunday"},
-		{&todoWirePattern{Type: "weekly", Interval: i32(0)}, "Every 0 weeks on "},
-		{&todoWirePattern{Type: "absoluteMonthly"}, "Monthly on day 1"},
-		{&todoWirePattern{Type: "absoluteMonthly", Interval: i32(2), DayOfMonth: i32(15)}, "Every 2 months on day 15"},
-		{&todoWirePattern{Type: "relativeMonthly", DaysOfWeek: []string{"friday"}}, "Monthly on Friday"},
-		{&todoWirePattern{Type: "relativeMonthly", Interval: i32(2), DaysOfWeek: []string{"friday"}}, "Every 2 months on Friday"},
-		{&todoWirePattern{Type: "absoluteYearly", DayOfMonth: i32(4)}, "Yearly on day 4"},
-		{&todoWirePattern{Type: "absoluteYearly", Interval: i32(2), DayOfMonth: i32(4)}, "Every 2 years on day 4"},
-		{&todoWirePattern{Type: "relativeYearly", DaysOfWeek: []string{"saturday"}}, "Yearly on Saturday"},
-		{&todoWirePattern{Type: "relativeYearly", Interval: i32(5), DaysOfWeek: []string{"saturday"}}, "Every 5 years on Saturday"},
+		{&wireRecurrencePattern{}, ""},
+		{&wireRecurrencePattern{Type: "hourly"}, ""},
+		{&wireRecurrencePattern{Type: "daily"}, "Daily"},
+		{&wireRecurrencePattern{Type: "daily", Interval: i32(3)}, "Every 3 days"},
+		{&wireRecurrencePattern{Type: "weekly", Interval: i32(1), DaysOfWeek: []string{"tuesday", "holiday"}}, "Weekly on Tuesday, Sunday"},
+		{&wireRecurrencePattern{Type: "weekly", Interval: i32(0)}, "Every 0 weeks on "},
+		{&wireRecurrencePattern{Type: "absoluteMonthly"}, "Monthly on day 1"},
+		{&wireRecurrencePattern{Type: "absoluteMonthly", Interval: i32(2), DayOfMonth: i32(15)}, "Every 2 months on day 15"},
+		{&wireRecurrencePattern{Type: "relativeMonthly", DaysOfWeek: []string{"friday"}}, "Monthly on Friday"},
+		{&wireRecurrencePattern{Type: "relativeMonthly", Interval: i32(2), DaysOfWeek: []string{"friday"}}, "Every 2 months on Friday"},
+		{&wireRecurrencePattern{Type: "absoluteYearly", DayOfMonth: i32(4)}, "Yearly on day 4"},
+		{&wireRecurrencePattern{Type: "absoluteYearly", Interval: i32(2), DayOfMonth: i32(4)}, "Every 2 years on day 4"},
+		{&wireRecurrencePattern{Type: "relativeYearly", DaysOfWeek: []string{"saturday"}}, "Yearly on Saturday"},
+		{&wireRecurrencePattern{Type: "relativeYearly", Interval: i32(5), DaysOfWeek: []string{"saturday"}}, "Every 5 years on Saturday"},
 	}
 	for _, tc := range tests {
-		if got := todoFormatRecurrence(&todoWireRecurrence{Pattern: tc.pattern}); got != tc.want {
-			t.Errorf("todoFormatRecurrence(%+v) = %q, want %q", tc.pattern, got, tc.want)
+		if got := formatWireRecurrence(&wireRecurrence{Pattern: tc.pattern}); got != tc.want {
+			t.Errorf("formatWireRecurrence(%+v) = %q, want %q", tc.pattern, got, tc.want)
 		}
 	}
 }

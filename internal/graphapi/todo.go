@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -138,7 +137,7 @@ type todoWireTask struct {
 	StartDateTime     *wireDateTimeTimeZone `json:"startDateTime"`
 	IsReminderOn      bool                  `json:"isReminderOn"`
 	ReminderDateTime  *wireDateTimeTimeZone `json:"reminderDateTime"`
-	Recurrence        *todoWireRecurrence   `json:"recurrence"`
+	Recurrence        *wireRecurrence       `json:"recurrence"`
 	Categories        []string              `json:"categories"`
 	HasAttachments    bool                  `json:"hasAttachments"`
 }
@@ -151,29 +150,11 @@ type todoTaskWrite struct {
 	DueDateTime      *wireDateTimeTimeZone `json:"dueDateTime,omitempty"`
 	Importance       string                `json:"importance,omitempty"`
 	IsReminderOn     *bool                 `json:"isReminderOn,omitempty"`
-	Recurrence       *todoWireRecurrence   `json:"recurrence,omitempty"`
+	Recurrence       *wireRecurrence       `json:"recurrence,omitempty"`
 	ReminderDateTime *wireDateTimeTimeZone `json:"reminderDateTime,omitempty"`
 	StartDateTime    *wireDateTimeTimeZone `json:"startDateTime,omitempty"`
 	Status           string                `json:"status,omitempty"`
 	Title            *string               `json:"title,omitempty"`
-}
-
-type todoWireRecurrence struct {
-	Pattern *todoWirePattern `json:"pattern,omitempty"`
-	Range   *todoWireRange   `json:"range,omitempty"`
-}
-
-type todoWirePattern struct {
-	DayOfMonth *int32   `json:"dayOfMonth,omitempty"`
-	DaysOfWeek []string `json:"daysOfWeek,omitempty"`
-	Interval   *int32   `json:"interval,omitempty"`
-	Month      *int32   `json:"month,omitempty"`
-	Type       string   `json:"type,omitempty"`
-}
-
-type todoWireRange struct {
-	StartDate string `json:"startDate,omitempty"`
-	Type      string `json:"type,omitempty"`
 }
 
 type todoWireChecklistItem struct {
@@ -413,7 +394,7 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		default:
 			start = time.Now()
 		}
-		rec, err := todoBuildRecurrence(recurrence, start)
+		rec, err := newWireRecurrence(recurrence, start)
 		if err != nil {
 			return nil, err
 		}
@@ -521,7 +502,7 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		default:
 			start = time.Now()
 		}
-		rec, err := todoBuildRecurrence(*recurrence, start)
+		rec, err := newWireRecurrence(*recurrence, start)
 		if err != nil {
 			return nil, err
 		}
@@ -607,118 +588,9 @@ func todoConvertTask(t todoWireTask) TodoTask {
 		task.Body = t.Body.Content
 	}
 	if t.Recurrence != nil {
-		task.Recurrence = todoFormatRecurrence(t.Recurrence)
+		task.Recurrence = formatWireRecurrence(t.Recurrence)
 	}
 	return task
-}
-
-// todoBuildRecurrence creates a recurrence with no end from a simple
-// recurrence string.
-func todoBuildRecurrence(recurrence string, start time.Time) (*todoWireRecurrence, error) {
-	interval := int32(1)
-	pattern := &todoWirePattern{Interval: &interval}
-
-	switch recurrence {
-	case "daily":
-		pattern.Type = "daily"
-	case "weekdays":
-		pattern.Type = "weekly"
-		pattern.DaysOfWeek = []string{"monday", "tuesday", "wednesday", "thursday", "friday"}
-	case "weekly":
-		pattern.Type = "weekly"
-		pattern.DaysOfWeek = []string{strings.ToLower(start.Weekday().String())}
-	case "monthly":
-		pattern.Type = "absoluteMonthly"
-		day := int32(start.Day())
-		pattern.DayOfMonth = &day
-	case "yearly":
-		pattern.Type = "absoluteYearly"
-		day := int32(start.Day())
-		pattern.DayOfMonth = &day
-		month := int32(start.Month())
-		pattern.Month = &month
-	default:
-		return nil, fmt.Errorf("invalid recurrence %q: use daily, weekdays, weekly, monthly, or yearly", recurrence)
-	}
-
-	return &todoWireRecurrence{
-		Pattern: pattern,
-		Range:   &todoWireRange{StartDate: start.Format("2006-01-02"), Type: "noEnd"},
-	}, nil
-}
-
-// todoFormatRecurrence converts a recurrence pattern to a human-readable string.
-func todoFormatRecurrence(r *todoWireRecurrence) string {
-	p := r.Pattern
-	if p == nil {
-		return ""
-	}
-
-	interval := int32(1)
-	if p.Interval != nil {
-		interval = *p.Interval
-	}
-	dayOfMonth := int32(1)
-	if p.DayOfMonth != nil {
-		dayOfMonth = *p.DayOfMonth
-	}
-
-	switch p.Type {
-	case "daily":
-		if interval == 1 {
-			return "Daily"
-		}
-		return fmt.Sprintf("Every %d days", interval)
-	case "weekly":
-		days := todoFormatDaysOfWeek(p.DaysOfWeek)
-		if interval == 1 {
-			return fmt.Sprintf("Weekly on %s", days)
-		}
-		return fmt.Sprintf("Every %d weeks on %s", interval, days)
-	case "absoluteMonthly":
-		if interval == 1 {
-			return fmt.Sprintf("Monthly on day %d", dayOfMonth)
-		}
-		return fmt.Sprintf("Every %d months on day %d", interval, dayOfMonth)
-	case "relativeMonthly":
-		days := todoFormatDaysOfWeek(p.DaysOfWeek)
-		if interval == 1 {
-			return fmt.Sprintf("Monthly on %s", days)
-		}
-		return fmt.Sprintf("Every %d months on %s", interval, days)
-	case "absoluteYearly":
-		if interval == 1 {
-			return fmt.Sprintf("Yearly on day %d", dayOfMonth)
-		}
-		return fmt.Sprintf("Every %d years on day %d", interval, dayOfMonth)
-	case "relativeYearly":
-		days := todoFormatDaysOfWeek(p.DaysOfWeek)
-		if interval == 1 {
-			return fmt.Sprintf("Yearly on %s", days)
-		}
-		return fmt.Sprintf("Every %d years on %s", interval, days)
-	default:
-		// The SDK parsed an unknown pattern type as unset.
-		return ""
-	}
-}
-
-// todoFormatDaysOfWeek title-cases Graph's day names. An unknown day reads as
-// Sunday, the zero value the SDK gave it.
-func todoFormatDaysOfWeek(days []string) string {
-	if len(days) == 0 {
-		return ""
-	}
-	names := make([]string, 0, len(days))
-	for _, d := range days {
-		switch d {
-		case "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday":
-		default:
-			d = "sunday"
-		}
-		names = append(names, strings.ToUpper(d[:1])+d[1:])
-	}
-	return strings.Join(names, ", ")
 }
 
 // --- Checklist Item methods ---

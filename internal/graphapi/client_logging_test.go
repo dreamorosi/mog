@@ -12,7 +12,13 @@ import (
 
 type pipelineFunc func(*http.Request) (*http.Response, error)
 
-func (f pipelineFunc) Next(req *http.Request, _ int) (*http.Response, error) { return f(req) }
+func (f pipelineFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+// roundTrip sends req through m with next as the transport underneath.
+func roundTrip(m *loggingMiddleware, next http.RoundTripper, req *http.Request) (*http.Response, error) {
+	m.next = next
+	return m.RoundTrip(req)
+}
 
 // failingBody yields data, then fails as a dropped connection would.
 type failingBody struct{ r io.Reader }
@@ -35,9 +41,9 @@ func logged(t *testing.T, status int, body io.ReadCloser) (resp *http.Response, 
 	var log bytes.Buffer
 	m := &loggingMiddleware{out: &log}
 	req, _ := http.NewRequest(http.MethodGet, "https://graph.microsoft.com/v1.0/me", http.NoBody)
-	resp, err := m.Intercept(pipelineFunc(func(r *http.Request) (*http.Response, error) {
+	resp, err := roundTrip(m, pipelineFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: http.Header{}, Body: body, Request: r}, nil
-	}), 0, req)
+	}), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +119,9 @@ func TestVerboseRedactsPreauthenticatedURLs(t *testing.T) {
 		"https://graph.microsoft.com/v1.0/me/messages?$top=5",
 	} {
 		req, _ := http.NewRequest(http.MethodGet, raw, http.NoBody)
-		resp, _ := m.Intercept(pipelineFunc(func(r *http.Request) (*http.Response, error) {
+		resp, _ := roundTrip(m, pipelineFunc(func(r *http.Request) (*http.Response, error) {
 			return nil, errors.New(`Get "` + raw + `": connection reset`)
-		}), 0, req)
+		}), req)
 		if resp != nil {
 			_ = resp.Body.Close()
 		}
@@ -162,14 +168,14 @@ func TestVerboseWithholdsCredentialCarriers(t *testing.T) {
 		m := &loggingMiddleware{out: &log}
 		req, _ := http.NewRequest(http.MethodGet, tc.url, http.NoBody)
 		req.Header.Set("Referer", "https://x/?sig=SECRET-TOKEN")
-		resp, err := m.Intercept(pipelineFunc(func(r *http.Request) (*http.Response, error) {
+		resp, err := roundTrip(m, pipelineFunc(func(r *http.Request) (*http.Response, error) {
 			h := tc.header
 			if h == nil {
 				h = http.Header{}
 			}
 			return &http.Response{StatusCode: tc.status, Status: http.StatusText(tc.status), Header: h,
 				Body: io.NopCloser(strings.NewReader(tc.body)), Request: r}, nil
-		}), 0, req)
+		}), req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -182,10 +188,10 @@ func TestVerboseWithholdsCredentialCarriers(t *testing.T) {
 	var log bytes.Buffer
 	m := &loggingMiddleware{out: &log}
 	req, _ := http.NewRequest(http.MethodGet, "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=page2", http.NoBody)
-	resp, _ := m.Intercept(pipelineFunc(func(r *http.Request) (*http.Response, error) {
+	resp, _ := roundTrip(m, pipelineFunc(func(r *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 400, Status: "Bad Request", Header: http.Header{"Request-Id": {"rid-1"}},
 			Body: io.NopCloser(strings.NewReader(`{"error":{"code":"BadRequest"}}`)), Request: r}, nil
-	}), 0, req)
+	}), req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -204,9 +210,9 @@ func TestVerboseTransportErrorsAreLoggedByKind(t *testing.T) {
 	m := &loggingMiddleware{out: &log}
 	raw := `https://graph.microsoft.com/v1.0/me?access_token=SECRET-TOKEN&x="q"`
 	req, _ := http.NewRequest(http.MethodGet, "https://graph.microsoft.com/v1.0/me", http.NoBody)
-	resp, err := m.Intercept(pipelineFunc(func(*http.Request) (*http.Response, error) {
+	resp, err := roundTrip(m, pipelineFunc(func(*http.Request) (*http.Response, error) {
 		return nil, &url.Error{Op: "Get", URL: raw, Err: errors.New("connection reset")}
-	}), 0, req)
+	}), req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}

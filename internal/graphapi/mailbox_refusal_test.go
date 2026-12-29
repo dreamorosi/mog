@@ -142,9 +142,7 @@ func TestRefusedWritesInOwnMailboxCarryNoDelegationGuidance(t *testing.T) {
 	for _, tc := range refusedMailboxCalls {
 		t.Run(tc.name, func(t *testing.T) {
 			client := testGraphClient(t, func(req *http.Request) *http.Response {
-				// The SDK sent /users/me-token-to-replace for /me; the plain
-				// HTTP client sends /me itself.
-				if !strings.HasPrefix(req.URL.Path, meBuilderPath+"/") && !strings.HasPrefix(req.URL.Path, "/v1.0/me/") {
+				if !strings.HasPrefix(req.URL.Path, mailMePath+"/") {
 					t.Errorf("request path %q is not in the caller's own mailbox", req.URL.Path)
 				}
 				return replyDraftErrorResponse(req, http.StatusForbidden, "ErrorAccessDenied", "Access is denied.")

@@ -316,12 +316,12 @@ func (c *Client) getReplyDraftHTML(ctx context.Context, target, draftID, kind st
 		return nil, err
 	}
 	var result *mailWireMessage
-	responseHeader, err := c.mailDoWithHeaders(ctx, apiRequest{
+	responseHeader, err := c.rest.doLimited(ctx, apiRequest{
 		method: http.MethodGet,
 		path:   userPath(target, "messages", draftID),
 		query:  url.Values{"$select": {strings.Join(messageDetailSelect, ",")}},
 		header: c.immutableIDHeader(header),
-	}, &result)
+	}, maxResponseBody, &result)
 	if err != nil {
 		return nil, c.replyDraftError(action, target, err)
 	}

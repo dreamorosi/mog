@@ -109,31 +109,39 @@ type apiRequest struct {
 }
 
 // do sends req and decodes a successful JSON response into out, which may be
-// nil. A non-2xx response returns a *GraphError.
+// nil. A 204 or an empty body leaves out untouched. A non-2xx response returns
+// a *GraphError.
 func (r *restClient) do(ctx context.Context, req apiRequest, out any) error {
+	_, err := r.doLimited(ctx, req, maxResponseBody, out)
+	return err
+}
+
+// doLimited is do for responses that may be larger than maxResponseBody, such
+// as base64 attachment content, or whose headers the caller needs.
+func (r *restClient) doLimited(ctx context.Context, req apiRequest, limit int64, out any) (http.Header, error) {
 	resp, err := r.send(ctx, req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if out == nil || resp.StatusCode == http.StatusNoContent {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseBody))
-		return nil
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, limit))
+		return resp.Header, nil
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return fmt.Errorf("reading Graph response: %w", err)
+		return nil, fmt.Errorf("reading Graph response: %w", err)
 	}
-	if len(data) > maxResponseBody {
-		return fmt.Errorf("graph response exceeds %d bytes", maxResponseBody)
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("graph response exceeds %d bytes", limit)
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return nil
+		return resp.Header, nil
 	}
 	if err := json.Unmarshal(data, out); err != nil {
-		return fmt.Errorf("decoding Graph response: %w", err)
+		return nil, fmt.Errorf("decoding Graph response: %w", err)
 	}
-	return nil
+	return resp.Header, nil
 }
 
 // send performs req with retries and returns a 2xx response whose body the
@@ -192,8 +200,8 @@ func (r *restClient) send(ctx context.Context, req apiRequest) (*http.Response, 
 	}
 }
 
-// resolve turns a request path into an absolute URL. Query names keep a
-// literal "$", as the Graph SDK sends them.
+// resolve turns a request path into an absolute URL, appending query encoded
+// by encodeQuery.
 func (r *restClient) resolve(path string, query url.Values) (string, error) {
 	target := path
 	if !strings.HasPrefix(path, "https://") {
@@ -230,6 +238,8 @@ func encodeBody(req apiRequest) ([]byte, string, error) {
 
 // encodeQuery encodes query in key order. Spaces become %20 and the "$" of
 // OData system query options and the commas of $select lists stay literal.
+// Graph decodes these the same as the %24 and %2C the Graph SDK sometimes
+// sent.
 func encodeQuery(query url.Values) string {
 	encoded := query.Encode()
 	pairs := strings.Split(encoded, "&")

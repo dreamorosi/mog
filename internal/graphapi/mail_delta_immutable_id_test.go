@@ -15,10 +15,8 @@ func TestMailDeltaImmutableIDs(t *testing.T) {
 				for _, stage := range []string{"initial", "nextLink", "deltaLink"} {
 					t.Run(fmt.Sprintf("enabled=%t/%s/top=%d/%s", enabled, target, top, stage), func(t *testing.T) {
 						userPath := "/me"
-						initialUserPath := "/users/me-token-to-replace"
 						if target != "" {
 							userPath = "/users/" + target
-							initialUserPath = userPath
 						}
 						path := "/mailFolders/inbox/messages/delta"
 						base := "https://graph.microsoft.com/v1.0" + userPath + path
@@ -51,7 +49,7 @@ func TestMailDeltaImmutableIDs(t *testing.T) {
 									t.Errorf("continuation URL = %q, want %q", got, token)
 								}
 							} else {
-								if wantPath := "/v1.0" + initialUserPath + path + "()"; req.URL.Path != wantPath {
+								if wantPath := "/v1.0" + userPath + path + "()"; req.URL.Path != wantPath {
 									t.Errorf("initial path = %q, want %q", req.URL.Path, wantPath)
 								}
 							}
