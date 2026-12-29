@@ -11,8 +11,12 @@ import (
 	"testing"
 )
 
-// mutatingVerbs are the SDK request-builder methods that change server state.
-var mutatingVerbs = map[string]bool{"Post": true, "Patch": true, "Put": true, "Delete": true}
+// mutatingVerbs are the SDK request-builder methods and net/http method
+// constants that change server state.
+var mutatingVerbs = map[string]bool{
+	"Post": true, "Patch": true, "Put": true, "Delete": true,
+	"MethodPost": true, "MethodPatch": true, "MethodPut": true, "MethodDelete": true,
+}
 
 // readOnlyMutationException lists *Client methods that call a "mutating" verb
 // but are actually read-only (e.g. a POST query). Add to this set ONLY with a
@@ -97,11 +101,12 @@ var proseFreeText = map[string]bool{
 var jsonNameRe = regexp.MustCompile(`json:"([^",]+)`)
 
 // TestProseFieldsAreUntrusted is a security invariant: every exported
-// string/[]string struct field in the graphapi package whose json name is a
-// known prose free-text name must carry `untrusted:"true"`. This prevents a new
-// result field (e.g. a new attachment/sender/subject) from reaching an agent
-// outside the [UNTRUSTED] markers. Input structs have no json tags, so they're
-// naturally excluded.
+// string/[]string struct field in the graphapi package's exported types whose
+// json name is a known prose free-text name must carry `untrusted:"true"`. This
+// prevents a new result field (e.g. a new attachment/sender/subject) from
+// reaching an agent outside the [UNTRUSTED] markers. Input structs have no json
+// tags, so they're naturally excluded, and unexported wire types that only
+// decode Graph's JSON are never printed.
 func TestProseFieldsAreUntrusted(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob("*.go")
@@ -117,31 +122,45 @@ func TestProseFieldsAreUntrusted(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse %s: %v", file, err)
 		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			st, ok := n.(*ast.StructType)
-			if !ok {
-				return true
+		var exported []ast.Node
+		for _, decl := range f.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.TYPE {
+				continue
 			}
-			for _, field := range st.Fields.List {
-				if field.Tag == nil || !isStringish(field.Type) {
-					continue
+			for _, spec := range gen.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.IsExported() {
+					exported = append(exported, ts.Type)
 				}
-				tag := field.Tag.Value
-				m := jsonNameRe.FindStringSubmatch(tag)
-				if len(m) < 2 || !proseFreeText[m[1]] {
-					continue
+			}
+		}
+		for _, node := range exported {
+			ast.Inspect(node, func(n ast.Node) bool {
+				st, ok := n.(*ast.StructType)
+				if !ok {
+					return true
 				}
-				if !strings.Contains(reflect.StructTag(strings.Trim(tag, "`")).Get("untrusted"), "true") {
-					name := "?"
-					if len(field.Names) > 0 {
-						name = field.Names[0].Name
+				for _, field := range st.Fields.List {
+					if field.Tag == nil || !isStringish(field.Type) {
+						continue
 					}
-					t.Errorf("%s: field %s (json:%q) is prose free-text but lacks untrusted:\"true\" — "+
-						"tag it so it's wrapped for agents", file, name, m[1])
+					tag := field.Tag.Value
+					m := jsonNameRe.FindStringSubmatch(tag)
+					if len(m) < 2 || !proseFreeText[m[1]] {
+						continue
+					}
+					if !strings.Contains(reflect.StructTag(strings.Trim(tag, "`")).Get("untrusted"), "true") {
+						name := "?"
+						if len(field.Names) > 0 {
+							name = field.Names[0].Name
+						}
+						t.Errorf("%s: field %s (json:%q) is prose free-text but lacks untrusted:\"true\" — "+
+							"tag it so it's wrapped for agents", file, name, m[1])
+					}
 				}
-			}
-			return true
-		})
+				return true
+			})
+		}
 	}
 }
 

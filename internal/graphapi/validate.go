@@ -124,6 +124,31 @@ func ValidateTransactionID(value string) error {
 
 // graphErrorMessage extracts a readable message from a Graph API error.
 func graphErrorMessage(err error) string {
+	var gerr *GraphError
+	if errors.As(err, &gerr) {
+		msg := gerr.Code
+		if gerr.Message != "" {
+			if msg != "" {
+				msg += ": "
+			}
+			msg += gerr.Message
+		}
+		for _, d := range gerr.Details {
+			detail := d.Code
+			if d.Message != "" {
+				if detail != "" {
+					detail += ": "
+				}
+				detail += d.Message
+			}
+			if detail != "" {
+				msg += " (" + detail + ")"
+			}
+		}
+		if msg != "" {
+			return msg
+		}
+	}
 	var odataErr *odataerrors.ODataError
 	if errors.As(err, &odataErr) {
 		if main := odataErr.GetErrorEscaped(); main != nil {
@@ -194,6 +219,18 @@ func wrapGraph(cause error, format string, args ...any) error {
 // Graph errors retain their provider code and HTTP status; local command
 // failures use "CommandFailed" and status 0.
 func ErrorMetadata(err error) (code string, status int) {
+	var gerr *GraphError
+	if errors.As(err, &gerr) {
+		code := "GraphError"
+		if gerr.Code != "" {
+			code = gerr.Code
+		}
+		status := gerr.StatusCode
+		if status <= 0 {
+			status = 500
+		}
+		return code, status
+	}
 	var odataErr *odataerrors.ODataError
 	if errors.As(err, &odataErr) {
 		code := "GraphError"

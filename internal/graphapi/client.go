@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	khttp "github.com/microsoft/kiota-http-go"
 	msgraphsdk "github.com/microsoftgraph/msgraph-sdk-go"
 	graphcore "github.com/microsoftgraph/msgraph-sdk-go-core"
@@ -23,6 +24,7 @@ import (
 // Client wraps the Graph SDK client
 type Client struct {
 	inner        *msgraphsdk.GraphServiceClient
+	rest         *restClient
 	immutableIDs bool
 
 	// Capability guards. When set, mutating methods refuse to run. They are the
@@ -85,12 +87,18 @@ func NewClientVerbose(cred azcore.TokenCredential) (*Client, error) {
 }
 
 func newClient(cred azcore.TokenCredential, verbose bool) (*Client, error) {
+	var logOut io.Writer
+	if verbose {
+		logOut = os.Stderr
+	}
+	rest := newRESTClient(azcoreTokenSource{cred}, nil, logOut)
+
 	if !verbose {
 		inner, err := msgraphsdk.NewGraphServiceClientWithCredentials(cred, nil)
 		if err != nil {
 			return nil, err
 		}
-		return &Client{inner: inner}, nil
+		return &Client{inner: inner, rest: rest}, nil
 	}
 
 	// Verbose mode rebuilds the client with the SDK's own Graph middleware
@@ -114,17 +122,42 @@ func newClient(cred azcore.TokenCredential, verbose bool) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter)}, nil
+	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter), rest: rest}, nil
+}
+
+// azcoreTokenSource adapts the SDK credential to TokenSource while both
+// clients coexist.
+type azcoreTokenSource struct{ cred azcore.TokenCredential }
+
+func (s azcoreTokenSource) Token(ctx context.Context) (string, error) {
+	tok, err := s.cred.GetToken(ctx, policy.TokenRequestOptions{})
+	if err != nil {
+		return "", err
+	}
+	return tok.Token, nil
 }
 
 // loggingMiddleware logs HTTP requests and responses (redacting Authorization
 // headers) to out. It runs as the innermost middleware so it sees the request as
 // it goes on the wire, after URL rewriting and telemetry handlers have applied.
+// As an http.RoundTripper it sends through next.
 type loggingMiddleware struct {
-	out io.Writer
+	out  io.Writer
+	next http.RoundTripper
+}
+
+// RoundTrip logs one exchange sent through m.next.
+func (m *loggingMiddleware) RoundTrip(req *http.Request) (*http.Response, error) {
+	return m.exchange(req, m.next.RoundTrip)
 }
 
 func (m *loggingMiddleware) Intercept(pipeline khttp.Pipeline, middlewareIndex int, req *http.Request) (*http.Response, error) {
+	return m.exchange(req, func(r *http.Request) (*http.Response, error) {
+		return pipeline.Next(r, middlewareIndex)
+	})
+}
+
+func (m *loggingMiddleware) exchange(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	w := m.out
 	if w == nil {
 		w = os.Stderr
@@ -136,7 +169,7 @@ func (m *loggingMiddleware) Intercept(pipeline khttp.Pipeline, middlewareIndex i
 		fmt.Fprintf(w, "[verbose]     %s: %s\n", k, redactHeader(k, vs))
 	}
 
-	resp, err := pipeline.Next(req, middlewareIndex)
+	resp, err := next(req)
 	if err != nil {
 		// Go's transport errors quote the URL, so only their kind is logged.
 		fmt.Fprintf(w, "[verbose] <-- error: %s\n", errorKind(err))
