@@ -2,14 +2,15 @@ package graphapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/drives"
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
 )
 
 // safeDriveSearchQuery matches alphanumeric, Unicode letters, spaces, @, dots, hyphens, underscores.
@@ -63,128 +64,147 @@ type ShareLink struct {
 	Scope    string `json:"scope"`
 }
 
-func convertDrive(d models.Driveable) DriveInfo {
+// driveWireTime is a Graph timestamp. A value without a zone offset is read in
+// local time, as the SDK's JSON parser did.
+type driveWireTime time.Time
+
+func (t *driveWireTime) UnmarshalJSON(data []byte) error {
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	if len(s) == 19 {
+		s += time.Now().Format("-07:00")
+	}
+	parsed, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return err
+	}
+	*t = driveWireTime(parsed)
+	return nil
+}
+
+func driveFormatTime(t *driveWireTime) string {
+	if t == nil {
+		return ""
+	}
+	return time.Time(*t).UTC().Format(time.RFC3339)
+}
+
+type driveWireIdentitySet struct {
+	User *struct {
+		DisplayName string `json:"displayName"`
+		Email       string `json:"email"`
+	} `json:"user"`
+}
+
+func (s *driveWireIdentitySet) userName() string {
+	if s == nil || s.User == nil {
+		return ""
+	}
+	return s.User.DisplayName
+}
+
+type driveWireDrive struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	DriveType string `json:"driveType"`
+	WebURL    string `json:"webUrl"`
+	Quota     *struct {
+		Total     int64  `json:"total"`
+		Used      int64  `json:"used"`
+		Remaining int64  `json:"remaining"`
+		State     string `json:"state"`
+	} `json:"quota"`
+	Owner *driveWireIdentitySet `json:"owner"`
+}
+
+type driveWireItem struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	WebURL string `json:"webUrl"`
+	Folder *struct {
+		ChildCount int32 `json:"childCount"`
+	} `json:"folder"`
+	File *struct {
+		MimeType string `json:"mimeType"`
+	} `json:"file"`
+	CreatedDateTime      *driveWireTime `json:"createdDateTime"`
+	LastModifiedDateTime *driveWireTime `json:"lastModifiedDateTime"`
+	ParentReference      *struct {
+		Path string `json:"path"`
+	} `json:"parentReference"`
+	CreatedBy      *driveWireIdentitySet `json:"createdBy"`
+	LastModifiedBy *driveWireIdentitySet `json:"lastModifiedBy"`
+	DownloadURL    string                `json:"@microsoft.graph.downloadUrl"`
+}
+
+type driveWireVersion struct {
+	ID                   string                `json:"id"`
+	LastModifiedDateTime *driveWireTime        `json:"lastModifiedDateTime"`
+	Size                 int64                 `json:"size"`
+	LastModifiedBy       *driveWireIdentitySet `json:"lastModifiedBy"`
+}
+
+// driveWireItemReference is the parentReference sent with copy and move.
+type driveWireItemReference struct {
+	DriveID string `json:"driveId,omitempty"`
+	ID      string `json:"id,omitempty"`
+}
+
+func driveInfoFromWire(d driveWireDrive) DriveInfo {
 	info := DriveInfo{
-		WebURL: derefStr(d.GetWebUrl()),
+		ID:        d.ID,
+		Name:      d.Name,
+		DriveType: d.DriveType,
+		WebURL:    d.WebURL,
 	}
-	if d.GetId() != nil {
-		info.ID = *d.GetId()
+	if q := d.Quota; q != nil {
+		info.QuotaTotal = q.Total
+		info.QuotaUsed = q.Used
+		info.QuotaRemaining = q.Remaining
+		info.QuotaState = q.State
 	}
-	if d.GetName() != nil {
-		info.Name = *d.GetName()
-	}
-	if d.GetDriveType() != nil {
-		info.DriveType = *d.GetDriveType()
-	}
-	if q := d.GetQuota(); q != nil {
-		if q.GetTotal() != nil {
-			info.QuotaTotal = *q.GetTotal()
-		}
-		if q.GetUsed() != nil {
-			info.QuotaUsed = *q.GetUsed()
-		}
-		if q.GetRemaining() != nil {
-			info.QuotaRemaining = *q.GetRemaining()
-		}
-		if q.GetState() != nil {
-			info.QuotaState = *q.GetState()
-		}
-	}
-	if o := d.GetOwner(); o != nil {
-		if u := o.GetUser(); u != nil {
-			info.OwnerName = derefStr(u.GetDisplayName())
-			// User identity doesn't expose email directly; use additionalData.
-			// Kiota may deserialize as string or *string depending on version.
-			if email, ok := u.GetAdditionalData()["email"]; ok {
-				switch v := email.(type) {
-				case string:
-					info.OwnerEmail = v
-				case *string:
-					if v != nil {
-						info.OwnerEmail = *v
-					}
-				}
-			}
-		}
+	if d.Owner != nil && d.Owner.User != nil {
+		info.OwnerName = d.Owner.User.DisplayName
+		info.OwnerEmail = d.Owner.User.Email
 	}
 	return info
 }
 
-func convertDriveItem(d models.DriveItemable) DriveItem {
+func driveItemFromWire(d driveWireItem) DriveItem {
 	item := DriveItem{
-		WebURL: derefStr(d.GetWebUrl()),
+		ID:          d.ID,
+		Name:        d.Name,
+		Size:        d.Size,
+		WebURL:      d.WebURL,
+		CreatedAt:   driveFormatTime(d.CreatedDateTime),
+		ModifiedAt:  driveFormatTime(d.LastModifiedDateTime),
+		CreatedBy:   d.CreatedBy.userName(),
+		ModifiedBy:  d.LastModifiedBy.userName(),
+		DownloadURL: d.DownloadURL,
 	}
-	if d.GetId() != nil {
-		item.ID = *d.GetId()
-	}
-	if d.GetName() != nil {
-		item.Name = *d.GetName()
-	}
-	if d.GetSize() != nil {
-		item.Size = *d.GetSize()
-	}
-	if d.GetFolder() != nil {
+	if d.Folder != nil {
 		item.ItemType = "folder"
-		if d.GetFolder().GetChildCount() != nil {
-			item.ChildCount = *d.GetFolder().GetChildCount()
-		}
-	} else if d.GetFile() != nil {
+		item.ChildCount = d.Folder.ChildCount
+	} else if d.File != nil {
 		item.ItemType = "file"
-		if d.GetFile().GetMimeType() != nil {
-			item.MimeType = *d.GetFile().GetMimeType()
-		}
+		item.MimeType = d.File.MimeType
 	}
-	if ct := d.GetCreatedDateTime(); ct != nil {
-		item.CreatedAt = ct.UTC().Format(time.RFC3339)
-	}
-	if mt := d.GetLastModifiedDateTime(); mt != nil {
-		item.ModifiedAt = mt.UTC().Format(time.RFC3339)
-	}
-	if ref := d.GetParentReference(); ref != nil {
-		item.ParentPath = derefStr(ref.GetPath())
-	}
-	if cb := d.GetCreatedBy(); cb != nil {
-		if u := cb.GetUser(); u != nil {
-			item.CreatedBy = derefStr(u.GetDisplayName())
-		}
-	}
-	if mb := d.GetLastModifiedBy(); mb != nil {
-		if u := mb.GetUser(); u != nil {
-			item.ModifiedBy = derefStr(u.GetDisplayName())
-		}
-	}
-	// Extract download URL from additional data.
-	// Kiota may deserialize this as string or *string depending on version.
-	if dlURL, ok := d.GetAdditionalData()["@microsoft.graph.downloadUrl"]; ok {
-		switch v := dlURL.(type) {
-		case string:
-			item.DownloadURL = v
-		case *string:
-			if v != nil {
-				item.DownloadURL = *v
-			}
-		}
+	if d.ParentReference != nil {
+		item.ParentPath = d.ParentReference.Path
 	}
 	return item
 }
 
-func convertDriveItemVersion(v models.DriveItemVersionable) DriveItemVersion {
-	ver := DriveItemVersion{}
-	if v.GetId() != nil {
-		ver.ID = *v.GetId()
+func driveVersionFromWire(v driveWireVersion) DriveItemVersion {
+	return DriveItemVersion{
+		ID:         v.ID,
+		ModifiedAt: driveFormatTime(v.LastModifiedDateTime),
+		Size:       v.Size,
+		ModifiedBy: v.LastModifiedBy.userName(),
 	}
-	if mt := v.GetLastModifiedDateTime(); mt != nil {
-		ver.ModifiedAt = mt.UTC().Format(time.RFC3339)
-	}
-	if v.GetSize() != nil {
-		ver.Size = *v.GetSize()
-	}
-	if mb := v.GetLastModifiedBy(); mb != nil {
-		if u := mb.GetUser(); u != nil {
-			ver.ModifiedBy = derefStr(u.GetDisplayName())
-		}
-	}
-	return ver
 }
 
 // validateDrivePath validates a OneDrive path for safety.
@@ -223,38 +243,96 @@ func encodePathSegments(path string) string {
 	return strings.Join(parts, "/")
 }
 
+// drivePath returns /drives/{driveID} followed by segments, each escaped with
+// pathSegment.
+func drivePath(driveID string, segments ...string) string {
+	var b strings.Builder
+	b.WriteString("/drives/")
+	b.WriteString(pathSegment(driveID))
+	for _, s := range segments {
+		b.WriteByte('/')
+		b.WriteString(pathSegment(s))
+	}
+	return b.String()
+}
+
+// driveRootPath addresses an item by its path under the drive root, as
+// /drives/{driveID}/root:/{path}:, which has no SDK request builder.
+func driveRootPath(driveID, path string) string {
+	return fmt.Sprintf("/drives/%s/root:/%s:", url.PathEscape(driveID), encodePathSegments(path))
+}
+
+func driveChildrenQuery(top int32) url.Values {
+	return url.Values{
+		"$orderby": {"name asc"},
+		"$top":     {strconv.Itoa(int(top))},
+	}
+}
+
+// driveConflictBehavior returns the @microsoft.graph.conflictBehavior value.
+func driveConflictBehavior(replace bool) string {
+	if replace {
+		return "replace"
+	}
+	return "fail"
+}
+
+// listDriveItems fetches one collection of drive items.
+func (c *Client) listDriveItems(ctx context.Context, action string, req apiRequest) ([]DriveItem, error) {
+	var page *collectionPage[driveWireItem]
+	if err := c.rest.do(ctx, req, &page); err != nil {
+		return nil, scopeUpgradeError(action, err)
+	}
+	if page == nil {
+		return nil, fmt.Errorf("%s: %w", action, errNilResponse)
+	}
+	result := make([]DriveItem, 0, len(page.Value))
+	for _, d := range page.Value {
+		result = append(result, driveItemFromWire(d))
+	}
+	return result, nil
+}
+
+// driveItemRequest sends req and returns the drive item in the response.
+func (c *Client) driveItemRequest(ctx context.Context, action string, req apiRequest) (*DriveItem, error) {
+	var resp driveWireItem
+	if err := c.rest.do(ctx, req, &resp); err != nil {
+		return nil, scopeUpgradeError(action, err)
+	}
+	item := driveItemFromWire(resp)
+	return &item, nil
+}
+
 // ListDrives returns all drives for the current user.
 func (c *Client) ListDrives(ctx context.Context) ([]DriveInfo, error) {
-	resp, err := c.inner.Me().Drives().Get(ctx, nil)
-	if err != nil {
+	var page *collectionPage[driveWireDrive]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: "/me/drives"}, &page); err != nil {
 		return nil, scopeUpgradeError("listing drives", err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("listing drives: %w", errNilResponse)
 	}
-	result := make([]DriveInfo, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDrive(d))
+	result := make([]DriveInfo, 0, len(page.Value))
+	for _, d := range page.Value {
+		result = append(result, driveInfoFromWire(d))
 	}
 	return result, nil
 }
 
 // GetDrive returns details for a specific drive, or the default drive if driveID is empty.
 func (c *Client) GetDrive(ctx context.Context, driveID string) (*DriveInfo, error) {
-	var d models.Driveable
-	var err error
-	if driveID == "" {
-		d, err = c.inner.Me().Drive().Get(ctx, nil)
-	} else {
+	path := "/me/drive"
+	if driveID != "" {
 		if e := validateID(driveID, "drive ID"); e != nil {
 			return nil, e
 		}
-		d, err = c.inner.Drives().ByDriveId(driveID).Get(ctx, nil)
+		path = drivePath(driveID)
 	}
-	if err != nil {
+	var d driveWireDrive
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: path}, &d); err != nil {
 		return nil, scopeUpgradeError("getting drive", err)
 	}
-	info := convertDrive(d)
+	info := driveInfoFromWire(d)
 	return &info, nil
 }
 
@@ -267,26 +345,11 @@ func (c *Client) ListDriveChildren(ctx context.Context, driveID, itemID string, 
 		itemID = "root"
 	}
 	top = clampTop(top)
-	topVal := top
-	orderBy := "name asc"
-	config := &drives.ItemItemsItemChildrenRequestBuilderGetRequestConfiguration{
-		QueryParameters: &drives.ItemItemsItemChildrenRequestBuilderGetQueryParameters{
-			Top:     &topVal,
-			Orderby: []string{orderBy},
-		},
-	}
-	resp, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Children().Get(ctx, config)
-	if err != nil {
-		return nil, scopeUpgradeError("listing folder contents", err)
-	}
-	if resp == nil {
-		return nil, fmt.Errorf("listing folder contents: %w", errNilResponse)
-	}
-	result := make([]DriveItem, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDriveItem(d))
-	}
-	return result, nil
+	return c.listDriveItems(ctx, "listing folder contents", apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID, "items", itemID, "children"),
+		query:  driveChildrenQuery(top),
+	})
 }
 
 // ListDriveChildrenByPath returns items in a folder by path.
@@ -302,24 +365,11 @@ func (c *Client) ListDriveChildrenByPath(ctx context.Context, driveID, path stri
 		return c.ListDriveChildren(ctx, driveID, "root", top)
 	}
 	top = clampTop(top)
-	encoded := encodePathSegments(clean)
-	// Raw URLs bypass the SDK's query expansion. Use the root listing's
-	// wire format for its fixed sort expression and numeric limit.
-	rawURL := fmt.Sprintf("https://graph.microsoft.com/v1.0/drives/%s/root:/%s:/children?$orderby=name%%20asc&$top=%d",
-		url.PathEscape(driveID), encoded, top)
-	builder := drives.NewItemItemsItemChildrenRequestBuilder(rawURL, c.inner.GetAdapter())
-	resp, err := builder.Get(ctx, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("listing folder contents", err)
-	}
-	if resp == nil {
-		return nil, fmt.Errorf("listing folder contents: %w", errNilResponse)
-	}
-	result := make([]DriveItem, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDriveItem(d))
-	}
-	return result, nil
+	return c.listDriveItems(ctx, "listing folder contents", apiRequest{
+		method: http.MethodGet,
+		path:   driveRootPath(driveID, clean) + "/children",
+		query:  driveChildrenQuery(top),
+	})
 }
 
 // GetDriveItem returns metadata for a specific item.
@@ -330,12 +380,10 @@ func (c *Client) GetDriveItem(ctx context.Context, driveID, itemID string) (*Dri
 	if err := validateID(itemID, "item ID"); err != nil {
 		return nil, err
 	}
-	resp, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Get(ctx, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("getting item", err)
-	}
-	item := convertDriveItem(resp)
-	return &item, nil
+	return c.driveItemRequest(ctx, "getting item", apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID, "items", itemID),
+	})
 }
 
 // SearchDrive searches for items matching a query.
@@ -353,16 +401,12 @@ func (c *Client) SearchDrive(ctx context.Context, driveID, query string, top int
 		return nil, fmt.Errorf("search query contains invalid characters")
 	}
 	top = clampTop(top)
-	resp, err := c.inner.Drives().ByDriveId(driveID).SearchWithQ(&query).Get(ctx, nil)
+	result, err := c.listDriveItems(ctx, "searching drive", apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID) + "/search(q='" + pathSegment(query) + "')",
+	})
 	if err != nil {
-		return nil, scopeUpgradeError("searching drive", err)
-	}
-	if resp == nil {
-		return nil, fmt.Errorf("searching drive: %w", errNilResponse)
-	}
-	result := make([]DriveItem, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDriveItem(d))
+		return nil, err
 	}
 	// Limit results to top
 	if int32(len(result)) > top {
@@ -376,18 +420,10 @@ func (c *Client) RecentDriveItems(ctx context.Context, driveID string) ([]DriveI
 	if err := validateID(driveID, "drive ID"); err != nil {
 		return nil, err
 	}
-	resp, err := c.inner.Drives().ByDriveId(driveID).Recent().Get(ctx, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("getting recent items", err)
-	}
-	if resp == nil {
-		return nil, fmt.Errorf("getting recent items: %w", errNilResponse)
-	}
-	result := make([]DriveItem, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDriveItem(d))
-	}
-	return result, nil
+	return c.listDriveItems(ctx, "getting recent items", apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID) + "/recent()",
+	})
 }
 
 // SharedWithMeItems returns items shared with the current user.
@@ -395,18 +431,10 @@ func (c *Client) SharedWithMeItems(ctx context.Context, driveID string) ([]Drive
 	if err := validateID(driveID, "drive ID"); err != nil {
 		return nil, err
 	}
-	resp, err := c.inner.Drives().ByDriveId(driveID).SharedWithMe().Get(ctx, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("getting shared items", err)
-	}
-	if resp == nil {
-		return nil, fmt.Errorf("getting shared items: %w", errNilResponse)
-	}
-	result := make([]DriveItem, 0, len(resp.GetValue()))
-	for _, d := range resp.GetValue() {
-		result = append(result, convertDriveItem(d))
-	}
-	return result, nil
+	return c.listDriveItems(ctx, "getting shared items", apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID) + "/sharedWithMe()",
+	})
 }
 
 // DownloadDriveItem downloads file content by item ID.
@@ -418,9 +446,24 @@ func (c *Client) DownloadDriveItem(ctx context.Context, driveID, itemID string) 
 	if err := validateID(itemID, "item ID"); err != nil {
 		return nil, err
 	}
-	content, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Content().Get(ctx, nil)
+	resp, err := c.rest.send(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   drivePath(driveID, "items", itemID, "content"),
+		header: http.Header{"Accept": {"application/octet-stream, application/json"}},
+	})
 	if err != nil {
 		return nil, scopeUpgradeError("downloading item", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	content, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, scopeUpgradeError("downloading item", err)
+	}
+	if len(content) == 0 {
+		return nil, nil
 	}
 	return content, nil
 }
@@ -436,20 +479,15 @@ func (c *Client) UploadSmallFile(ctx context.Context, driveID, remotePath string
 	if err := validateDrivePath(remotePath); err != nil {
 		return nil, err
 	}
-	encoded := encodePathSegments(strings.Trim(remotePath, "/"))
-	conflict := "fail"
-	if replace {
-		conflict = "replace"
+	if content == nil {
+		content = []byte{}
 	}
-	rawURL := fmt.Sprintf("https://graph.microsoft.com/v1.0/drives/%s/root:/%s:/content?@microsoft.graph.conflictBehavior=%s",
-		url.PathEscape(driveID), encoded, conflict)
-	builder := drives.NewItemItemsItemContentRequestBuilder(rawURL, c.inner.GetAdapter())
-	resp, err := builder.Put(ctx, content, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("uploading file", err)
-	}
-	item := convertDriveItem(resp)
-	return &item, nil
+	return c.driveItemRequest(ctx, "uploading file", apiRequest{
+		method:      http.MethodPut,
+		path:        driveRootPath(driveID, strings.Trim(remotePath, "/")) + "/content?@microsoft.graph.conflictBehavior=" + driveConflictBehavior(replace),
+		rawBody:     content,
+		contentType: "application/octet-stream",
+	})
 }
 
 // CreateUploadSession creates a resumable upload session for large files (>= 4MB).
@@ -463,31 +501,28 @@ func (c *Client) CreateUploadSession(ctx context.Context, driveID, remotePath st
 	if err := validateDrivePath(remotePath); err != nil {
 		return "", err
 	}
-	encoded := encodePathSegments(strings.Trim(remotePath, "/"))
-	rawURL := fmt.Sprintf("https://graph.microsoft.com/v1.0/drives/%s/root:/%s:/createUploadSession",
-		url.PathEscape(driveID), encoded)
-
-	// Build request body with conflict behavior
-	body := drives.NewItemItemsItemCreateUploadSessionPostRequestBody()
-	props := models.NewDriveItemUploadableProperties()
-	conflict := "fail"
-	if replace {
-		conflict = "replace"
+	type uploadableProperties struct {
+		ConflictBehavior string `json:"@microsoft.graph.conflictBehavior"`
 	}
-	props.SetAdditionalData(map[string]interface{}{
-		"@microsoft.graph.conflictBehavior": conflict,
-	})
-	body.SetItem(props)
+	body := struct {
+		Item uploadableProperties `json:"item"`
+	}{Item: uploadableProperties{ConflictBehavior: driveConflictBehavior(replace)}}
 
-	builder := drives.NewItemItemsItemCreateUploadSessionRequestBuilder(rawURL, c.inner.GetAdapter())
-	session, err := builder.Post(ctx, body, nil)
+	var session struct {
+		UploadURL *string `json:"uploadUrl"`
+	}
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   driveRootPath(driveID, strings.Trim(remotePath, "/")) + "/createUploadSession",
+		body:   body,
+	}, &session)
 	if err != nil {
 		return "", scopeUpgradeError("creating upload session", err)
 	}
-	if session.GetUploadUrl() == nil {
+	if session.UploadURL == nil {
 		return "", fmt.Errorf("upload session created but no upload URL returned")
 	}
-	return *session.GetUploadUrl(), nil
+	return *session.UploadURL, nil
 }
 
 // CreateFolder creates a new folder under the given parent item ID.
@@ -504,21 +539,21 @@ func (c *Client) CreateFolder(ctx context.Context, driveID, parentItemID, folder
 	if folderName == "" {
 		return nil, fmt.Errorf("folder name cannot be empty")
 	}
-	newItem := models.NewDriveItem()
-	newItem.SetName(&folderName)
-	folder := models.NewFolder()
-	newItem.SetFolder(folder)
-	// Set conflict behavior to fail
-	newItem.SetAdditionalData(map[string]interface{}{
-		"@microsoft.graph.conflictBehavior": "fail",
-	})
-
-	resp, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(parentItemID).Children().Post(ctx, newItem, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("creating folder", err)
+	body := struct {
+		ODataType        string   `json:"@odata.type"`
+		ConflictBehavior string   `json:"@microsoft.graph.conflictBehavior"`
+		Name             string   `json:"name"`
+		Folder           struct{} `json:"folder"`
+	}{
+		ODataType:        "#microsoft.graph.driveItem",
+		ConflictBehavior: "fail",
+		Name:             folderName,
 	}
-	item := convertDriveItem(resp)
-	return &item, nil
+	return c.driveItemRequest(ctx, "creating folder", apiRequest{
+		method: http.MethodPost,
+		path:   drivePath(driveID, "items", parentItemID, "children"),
+		body:   body,
+	})
 }
 
 // CopyDriveItem initiates an async copy of an item to a new parent.
@@ -536,16 +571,20 @@ func (c *Client) CopyDriveItem(ctx context.Context, driveID, itemID, destParentI
 		return err
 	}
 
-	body := drives.NewItemItemsItemCopyPostRequestBody()
-	parentRef := models.NewItemReference()
-	parentRef.SetDriveId(&driveID)
-	parentRef.SetId(&destParentID)
-	body.SetParentReference(parentRef)
-	if newName != "" {
-		body.SetName(&newName)
+	body := struct {
+		Name            string                 `json:"name,omitempty"`
+		ParentReference driveWireItemReference `json:"parentReference"`
+	}{
+		Name:            newName,
+		ParentReference: driveWireItemReference{DriveID: driveID, ID: destParentID},
 	}
-
-	_, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Copy().Post(ctx, body, nil)
+	// Graph answers 202 Accepted with a monitor URL in Location; the copy
+	// itself finishes asynchronously.
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   drivePath(driveID, "items", itemID, "copy"),
+		body:   body,
+	}, nil)
 	if err != nil {
 		return scopeUpgradeError("copying item", err)
 	}
@@ -564,25 +603,23 @@ func (c *Client) MoveDriveItem(ctx context.Context, driveID, itemID, destParentI
 		return nil, err
 	}
 
-	patch := models.NewDriveItem()
+	patch := struct {
+		ODataType       string                  `json:"@odata.type"`
+		Name            string                  `json:"name,omitempty"`
+		ParentReference *driveWireItemReference `json:"parentReference,omitempty"`
+	}{ODataType: "#microsoft.graph.driveItem", Name: newName}
 	if destParentID != "" {
 		if err := validateID(destParentID, "destination parent ID"); err != nil {
 			return nil, err
 		}
-		parentRef := models.NewItemReference()
-		parentRef.SetId(&destParentID)
-		patch.SetParentReference(parentRef)
-	}
-	if newName != "" {
-		patch.SetName(&newName)
+		patch.ParentReference = &driveWireItemReference{ID: destParentID}
 	}
 
-	resp, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Patch(ctx, patch, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("moving item", err)
-	}
-	item := convertDriveItem(resp)
-	return &item, nil
+	return c.driveItemRequest(ctx, "moving item", apiRequest{
+		method: http.MethodPatch,
+		path:   drivePath(driveID, "items", itemID),
+		body:   patch,
+	})
 }
 
 // DeleteDriveItem deletes an item.
@@ -596,7 +633,7 @@ func (c *Client) DeleteDriveItem(ctx context.Context, driveID, itemID string) er
 	if err := validateID(itemID, "item ID"); err != nil {
 		return err
 	}
-	err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Delete(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: drivePath(driveID, "items", itemID)}, nil)
 	if err != nil {
 		return scopeUpgradeError("deleting item", err)
 	}
@@ -615,29 +652,33 @@ func (c *Client) CreateShareLink(ctx context.Context, driveID, itemID, linkType,
 		return nil, err
 	}
 
-	body := drives.NewItemItemsItemCreateLinkPostRequestBody()
-	body.SetTypeEscaped(&linkType)
-	body.SetScope(&scope)
+	body := struct {
+		Scope string `json:"scope"`
+		Type  string `json:"type"`
+	}{Scope: scope, Type: linkType}
 
-	perm, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).CreateLink().Post(ctx, body, nil)
+	var perm struct {
+		ID   string `json:"id"`
+		Link *struct {
+			Type   string `json:"type"`
+			WebURL string `json:"webUrl"`
+			Scope  string `json:"scope"`
+		} `json:"link"`
+	}
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   drivePath(driveID, "items", itemID, "createLink"),
+		body:   body,
+	}, &perm)
 	if err != nil {
 		return nil, scopeUpgradeError("creating share link", err)
 	}
 
-	link := &ShareLink{}
-	if perm.GetId() != nil {
-		link.ID = *perm.GetId()
-	}
-	if l := perm.GetLink(); l != nil {
-		if l.GetTypeEscaped() != nil {
-			link.LinkType = *l.GetTypeEscaped()
-		}
-		if l.GetWebUrl() != nil {
-			link.URL = *l.GetWebUrl()
-		}
-		if l.GetScope() != nil {
-			link.Scope = *l.GetScope()
-		}
+	link := &ShareLink{ID: perm.ID}
+	if l := perm.Link; l != nil {
+		link.LinkType = l.Type
+		link.URL = l.WebURL
+		link.Scope = l.Scope
 	}
 	return link, nil
 }
@@ -650,16 +691,17 @@ func (c *Client) ListDriveItemVersions(ctx context.Context, driveID, itemID stri
 	if err := validateID(itemID, "item ID"); err != nil {
 		return nil, err
 	}
-	resp, err := c.inner.Drives().ByDriveId(driveID).Items().ByDriveItemId(itemID).Versions().Get(ctx, nil)
+	var page *collectionPage[driveWireVersion]
+	err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: drivePath(driveID, "items", itemID, "versions")}, &page)
 	if err != nil {
 		return nil, scopeUpgradeError("listing versions", err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("listing versions: %w", errNilResponse)
 	}
-	result := make([]DriveItemVersion, 0, len(resp.GetValue()))
-	for _, v := range resp.GetValue() {
-		result = append(result, convertDriveItemVersion(v))
+	result := make([]DriveItemVersion, 0, len(page.Value))
+	for _, v := range page.Value {
+		result = append(result, driveVersionFromWire(v))
 	}
 	return result, nil
 }
@@ -673,23 +715,9 @@ func (c *Client) ResolveItemByPath(ctx context.Context, driveID, path string) (*
 		return nil, err
 	}
 	clean := strings.Trim(path, "/")
+	target := driveRootPath(driveID, clean)
 	if clean == "" {
-		// Root item
-		resp, err := c.inner.Drives().ByDriveId(driveID).Root().Get(ctx, nil)
-		if err != nil {
-			return nil, scopeUpgradeError("resolving path", err)
-		}
-		item := convertDriveItem(resp)
-		return &item, nil
+		target = drivePath(driveID, "root")
 	}
-	encoded := encodePathSegments(clean)
-	rawURL := fmt.Sprintf("https://graph.microsoft.com/v1.0/drives/%s/root:/%s:",
-		url.PathEscape(driveID), encoded)
-	builder := drives.NewItemItemsDriveItemItemRequestBuilder(rawURL, c.inner.GetAdapter())
-	resp, err := builder.Get(ctx, nil)
-	if err != nil {
-		return nil, scopeUpgradeError("resolving path", err)
-	}
-	item := convertDriveItem(resp)
-	return &item, nil
+	return c.driveItemRequest(ctx, "resolving path", apiRequest{method: http.MethodGet, path: target})
 }
