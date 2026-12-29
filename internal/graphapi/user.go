@@ -3,9 +3,9 @@ package graphapi
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 // UserProfile is a simplified user profile for output
@@ -21,7 +21,8 @@ type UserProfile struct {
 
 // GetProfile retrieves the current user's profile information
 func (c *Client) GetProfile(ctx context.Context) (*UserProfile, error) {
-	selectFields := []string{
+	query := url.Values{}
+	query.Set("$select", strings.Join([]string{
 		"displayName",
 		"mail",
 		"userPrincipalName",
@@ -29,39 +30,28 @@ func (c *Client) GetProfile(ctx context.Context) (*UserProfile, error) {
 		"department",
 		"officeLocation",
 		"businessPhones",
-	}
+	}, ","))
 
-	resp, err := c.inner.Me().Get(ctx, &users.UserItemRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.UserItemRequestBuilderGetQueryParameters{
-			Select: selectFields,
-		},
-	})
-	if err != nil {
+	var resp struct {
+		DisplayName       string   `json:"displayName"`
+		Mail              string   `json:"mail"`
+		UserPrincipalName string   `json:"userPrincipalName"`
+		JobTitle          string   `json:"jobTitle"`
+		Department        string   `json:"department"`
+		OfficeLocation    string   `json:"officeLocation"`
+		BusinessPhones    []string `json:"businessPhones"`
+	}
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: "/me", query: query}, &resp); err != nil {
 		return nil, fmt.Errorf("getting user profile: %w", err)
 	}
 
-	profile := &UserProfile{}
-	if resp.GetDisplayName() != nil {
-		profile.DisplayName = *resp.GetDisplayName()
-	}
-	if resp.GetMail() != nil {
-		profile.Email = *resp.GetMail()
-	}
-	if resp.GetUserPrincipalName() != nil {
-		profile.UPN = *resp.GetUserPrincipalName()
-	}
-	if resp.GetJobTitle() != nil {
-		profile.JobTitle = *resp.GetJobTitle()
-	}
-	if resp.GetDepartment() != nil {
-		profile.Department = *resp.GetDepartment()
-	}
-	if resp.GetOfficeLocation() != nil {
-		profile.Office = *resp.GetOfficeLocation()
-	}
-	if phones := resp.GetBusinessPhones(); len(phones) > 0 {
-		profile.Phone = strings.Join(phones, ", ")
-	}
-
-	return profile, nil
+	return &UserProfile{
+		DisplayName: resp.DisplayName,
+		Email:       resp.Mail,
+		UPN:         resp.UserPrincipalName,
+		JobTitle:    resp.JobTitle,
+		Department:  resp.Department,
+		Office:      resp.OfficeLocation,
+		Phone:       strings.Join(resp.BusinessPhones, ", "),
+	}, nil
 }

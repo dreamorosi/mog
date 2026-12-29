@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
 	khttp "github.com/microsoft/kiota-http-go"
@@ -269,7 +270,14 @@ func testGraphClient(t *testing.T, responder roundTripFunc) *Client {
 	if err != nil {
 		t.Fatalf("creating Graph request adapter: %v", err)
 	}
-	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter)}
+	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter), rest: testRESTClient(responder)}
+}
+
+// testRESTClient sends through responder and never sleeps between retries.
+func testRESTClient(responder http.RoundTripper) *restClient {
+	rest := newRESTClient(TokenSourceFunc(func(context.Context) (string, error) { return "test-token", nil }), responder, nil)
+	rest.sleep = func(context.Context, time.Duration) error { return nil }
+	return rest
 }
 
 func graphJSONResponse(req *http.Request, body string) *http.Response {
