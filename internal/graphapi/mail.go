@@ -39,7 +39,7 @@ const maxAttachmentBytes = 50 << 20
 // maxAttachmentResponseBytes bounds the JSON response carrying an
 // attachment's base64 contentBytes. It leaves room past maxAttachmentBytes so
 // that DownloadAttachment's own size check reports an oversized attachment.
-var maxAttachmentResponseBytes = base64.StdEncoding.EncodedLen(maxAttachmentBytes) + 1<<20
+var maxAttachmentResponseBytes = int64(base64.StdEncoding.EncodedLen(maxAttachmentBytes) + 1<<20)
 
 // MaxSendMailRequestBytes is Microsoft Graph's ~4 MB limit on the serialized
 // JSON sendMail request body (4 MiB), including base64-encoded attachments
@@ -214,12 +214,12 @@ func (c *Client) GetMessage(ctx context.Context, target, messageID string, prefe
 		return nil, err
 	}
 	var msg *mailWireMessage
-	responseHeader, err := c.mailDoWithHeaders(ctx, apiRequest{
+	responseHeader, err := c.rest.doLimited(ctx, apiRequest{
 		method: http.MethodGet,
 		path:   userPath(target, "messages", messageID),
 		query:  url.Values{"$select": {strings.Join(messageDetailSelect, ",")}},
 		header: c.immutableIDHeader(header),
-	}, &msg)
+	}, maxResponseBody, &msg)
 	if err != nil {
 		return nil, fmt.Errorf("getting message: %w", err)
 	}
@@ -423,7 +423,7 @@ const (
 )
 
 func sharedMailboxError(action, target, hint string, err error) error {
-	// graphErrorMessage rather than %w for the text: ODataError.Error() returns
+	// graphErrorMessage rather than %w for the text: GraphError.Error() returns
 	// only the provider message, so wrapping alone loses the code and the whole
 	// failure arrives as prose. Everything downstream — the reader, and the MCP
 	// layer's error classification — needs the code to tell a refused send from a
@@ -931,11 +931,11 @@ func (c *Client) DownloadAttachment(ctx context.Context, target, messageID, atta
 
 	if resp.isFile() {
 		var full *mailWireAttachment
-		_, err := c.mailDoLimited(ctx, apiRequest{
+		_, err := c.rest.doLimited(ctx, apiRequest{
 			method: http.MethodGet,
 			path:   path,
 			query:  url.Values{"$select": {"microsoft.graph.fileAttachment/contentBytes"}},
-		}, &full, maxAttachmentResponseBytes)
+		}, maxAttachmentResponseBytes, &full)
 		if err != nil {
 			return nil, sharedMailboxReadError("downloading attachment", target, err)
 		}

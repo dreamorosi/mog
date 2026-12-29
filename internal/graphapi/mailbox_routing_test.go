@@ -5,16 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models/odataerrors"
 )
-
-// meBuilderPath is what the SDK's Me() builder emits before the Graph middleware
-// rewrites it. The rewrite lives in the default pipeline (msgraph-sdk-go-core
-// graph_client_factory.go ReplacementPairs), which the bare adapter these tests
-// use does not install, so an own-mailbox request arrives here as
-// /users/me-token-to-replace/... and reaches /me in production.
-const meBuilderPath = "/v1.0/users/me-token-to-replace"
 
 // The bug this pull request exists to fix was silent: a send with --mailbox set
 // went out from the caller's own address and reported success, because the
@@ -176,19 +167,14 @@ func TestDelegatedWritesAddressTheTargetMailbox(t *testing.T) {
 // to tell a refused send from a stale ID reads this string, so the code has to be
 // in it.
 func TestSharedMailboxErrorCarriesTheGraphCode(t *testing.T) {
-	odataErr := odataerrors.NewODataError()
-	main := odataerrors.NewMainError()
 	code := "ErrorSendAsDenied"
 	// Microsoft's documented message for this failure names neither the code nor
 	// the phrase "access denied", which is exactly why the code must survive.
 	message := "The user account which was used to submit this request does not have " +
 		"the right to send mail on behalf of the specified sending account."
-	main.SetCode(&code)
-	main.SetMessage(&message)
-	odataErr.SetErrorEscaped(main)
-	odataErr.SetStatusCode(403)
+	graphErr := &GraphError{StatusCode: 403, Code: code, Message: message}
 
-	err := sharedMailboxError("sending message", "team@example.com", sendGrantHint, odataErr)
+	err := sharedMailboxError("sending message", "team@example.com", sendGrantHint, graphErr)
 	for _, want := range []string{"ErrorSendAsDenied", "team@example.com", "Full Access"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error text does not mention %q:\n%s", want, err.Error())
@@ -242,14 +228,9 @@ func TestSharedMailboxErrorOnlyAddsRelevantGuidance(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			odataErr := odataerrors.NewODataError()
-			main := odataerrors.NewMainError()
-			main.SetCode(&tc.code)
-			main.SetMessage(&tc.message)
-			odataErr.SetErrorEscaped(main)
-			odataErr.SetStatusCode(tc.status)
+			graphErr := &GraphError{StatusCode: tc.status, Code: tc.code, Message: tc.message}
 
-			err := sharedMailboxError("sending message", "team@example.com", tc.hint, odataErr)
+			err := sharedMailboxError("sending message", "team@example.com", tc.hint, graphErr)
 			if tc.want != "" && !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("error does not mention %q:\n%s", tc.want, err)
 			}
@@ -263,18 +244,13 @@ func TestSharedMailboxErrorOnlyAddsRelevantGuidance(t *testing.T) {
 // The same contract for the two older helpers, which had the same defect before
 // graphError existed.
 func TestGraphErrorHelpersStayUnwrappable(t *testing.T) {
-	odataErr := odataerrors.NewODataError()
-	main := odataerrors.NewMainError()
 	code := "ErrorAccessDenied"
 	message := "Access is denied. Check credentials and try again."
-	main.SetCode(&code)
-	main.SetMessage(&message)
-	odataErr.SetErrorEscaped(main)
-	odataErr.SetStatusCode(403)
+	graphErr := &GraphError{StatusCode: 403, Code: code, Message: message}
 
 	for name, err := range map[string]error{
-		"enterpriseError":   enterpriseError("listing messages", odataErr),
-		"scopeUpgradeError": scopeUpgradeError("listing messages", odataErr),
+		"enterpriseError":   enterpriseError("listing messages", graphErr),
+		"scopeUpgradeError": scopeUpgradeError("listing messages", graphErr),
 	} {
 		if !strings.Contains(err.Error(), code) {
 			t.Errorf("%s text does not name the code:\n%s", name, err.Error())

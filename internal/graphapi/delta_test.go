@@ -1,6 +1,9 @@
 package graphapi
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestValidateDeltaContinuation(t *testing.T) {
 	t.Parallel()
@@ -28,15 +31,19 @@ func TestValidateDeltaContinuation(t *testing.T) {
 	}
 }
 
-func TestIsRemoved(t *testing.T) {
+func TestDeltaWireItemMarksRemoved(t *testing.T) {
 	t.Parallel()
-	if isRemoved(nil) {
-		t.Error("nil additionalData should not be removed")
-	}
-	if isRemoved(map[string]any{"foo": "bar"}) {
-		t.Error("absent @removed should not be removed")
-	}
-	if !isRemoved(map[string]any{"@removed": map[string]any{"reason": "deleted"}}) {
-		t.Error("@removed present should be removed")
+	for body, want := range map[string]bool{
+		`{"id":"a"}`: false,
+		`{"id":"a","@removed":{"reason":"deleted"}}`: true,
+		`{"id":"a","@removed":{}}`:                   true,
+	} {
+		var item deltaWireItem[contactWire]
+		if err := json.Unmarshal([]byte(body), &item); err != nil {
+			t.Fatalf("%s: %v", body, err)
+		}
+		if item.removed != want || item.item.ID != "a" {
+			t.Errorf("%s: removed = %t, id = %q; want %t, a", body, item.removed, item.item.ID, want)
+		}
 	}
 }

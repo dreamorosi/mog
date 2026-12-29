@@ -1,12 +1,10 @@
 package graphapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"html"
-	"io"
 	"net/http"
 	"net/url"
 	"slices"
@@ -160,7 +158,7 @@ func (c *Client) ListEvents(ctx context.Context, target string, startTime, endTi
 	}
 
 	var page *collectionPage[calendarWireEvent]
-	respHeader, err := c.calendarDo(ctx, apiRequest{method: http.MethodGet, path: path, query: query, header: header}, maxResponseBody, &page)
+	respHeader, err := c.rest.doLimited(ctx, apiRequest{method: http.MethodGet, path: path, query: query, header: header}, maxResponseBody, &page)
 	if err != nil {
 		return nil, fmt.Errorf("listing events: %w", err)
 	}
@@ -192,7 +190,7 @@ func (c *Client) GetEvent(ctx context.Context, target, eventID string, preferenc
 		return nil, err
 	}
 	var event *calendarWireEvent
-	respHeader, err := c.calendarDo(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID), header: header}, maxResponseBody, &event)
+	respHeader, err := c.rest.doLimited(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID), header: header}, maxResponseBody, &event)
 	if err != nil {
 		return nil, fmt.Errorf("getting event: %w", err)
 	}
@@ -229,33 +227,6 @@ func calendarBodyHeader(preference BodyPreference) (http.Header, error) {
 		return nil, err
 	}
 	return http.Header{preferHeader: []string{value}}, nil
-}
-
-// calendarDo is rest.do for calls that need the response headers or a larger
-// size limit. A 204 or an empty body leaves out untouched.
-func (c *Client) calendarDo(ctx context.Context, req apiRequest, limit int64, out any) (http.Header, error) {
-	resp, err := c.rest.send(ctx, req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNoContent {
-		return resp.Header, nil
-	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("reading Graph response: %w", err)
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("graph response exceeds %d bytes", limit)
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return resp.Header, nil
-	}
-	if err := json.Unmarshal(data, out); err != nil {
-		return nil, fmt.Errorf("decoding Graph response: %w", err)
-	}
-	return resp.Header, nil
 }
 
 func (c *Client) CreateEvent(ctx context.Context, target string, opts *CreateEventOptions) (*CalendarEvent, error) {
@@ -318,7 +289,7 @@ func (c *Client) CreateEvent(ctx context.Context, target string, opts *CreateEve
 	}
 
 	if opts.Recurrence != "" {
-		rec, err := calendarRecurrenceInput(opts.Recurrence, opts.Start)
+		rec, err := newWireRecurrence(opts.Recurrence, opts.Start)
 		if err != nil {
 			return nil, err
 		}
@@ -671,7 +642,7 @@ type calendarWireEvent struct {
 	ReminderMinutesBeforeStart *int32                      `json:"reminderMinutesBeforeStart"`
 	TransactionID              string                      `json:"transactionId"`
 	ResponseStatus             *calendarWireResponseStatus `json:"responseStatus"`
-	Recurrence                 *calendarWireRecurrence     `json:"recurrence"`
+	Recurrence                 *wireRecurrence             `json:"recurrence"`
 }
 
 type calendarWireDateTime struct {
@@ -693,14 +664,14 @@ type calendarWireResponseStatus struct {
 	Time     string `json:"time"`
 }
 
-// calendarWireRecurrence is a patternedRecurrence, both as Graph returns it
+// wireRecurrence is a patternedRecurrence, both as Graph returns it
 // and as mog sends it.
-type calendarWireRecurrence struct {
-	Pattern *calendarWirePattern `json:"pattern,omitempty"`
-	Range   *calendarWireRange   `json:"range,omitempty"`
+type wireRecurrence struct {
+	Pattern *wireRecurrencePattern `json:"pattern,omitempty"`
+	Range   *wireRecurrenceRange   `json:"range,omitempty"`
 }
 
-type calendarWirePattern struct {
+type wireRecurrencePattern struct {
 	Type       string   `json:"type,omitempty"`
 	Interval   *int32   `json:"interval,omitempty"`
 	DaysOfWeek []string `json:"daysOfWeek,omitempty"`
@@ -709,7 +680,7 @@ type calendarWirePattern struct {
 	Index      string   `json:"index,omitempty"`
 }
 
-type calendarWireRange struct {
+type wireRecurrenceRange struct {
 	Type                string `json:"type,omitempty"`
 	StartDate           string `json:"startDate,omitempty"`
 	EndDate             string `json:"endDate,omitempty"`
@@ -730,7 +701,7 @@ type calendarEventInput struct {
 	IsOnlineMeeting            *bool                   `json:"isOnlineMeeting,omitempty"`
 	IsReminderOn               *bool                   `json:"isReminderOn,omitempty"`
 	ReminderMinutesBeforeStart *int32                  `json:"reminderMinutesBeforeStart,omitempty"`
-	Recurrence                 *calendarWireRecurrence `json:"recurrence,omitempty"`
+	Recurrence                 *wireRecurrence         `json:"recurrence,omitempty"`
 	TransactionID              string                  `json:"transactionId,omitempty"`
 }
 
@@ -805,7 +776,7 @@ func calendarEventFromWire(e *calendarWireEvent) CalendarEvent {
 		}
 	}
 	if e.Recurrence != nil {
-		ev.Recurrence = calendarFormatRecurrence(e.Recurrence)
+		ev.Recurrence = formatWireRecurrence(e.Recurrence)
 		ev.RecurrenceDetails = calendarRecurrenceDetails(e.Recurrence)
 	}
 	return ev
@@ -845,7 +816,7 @@ func calendarDay(day string) string {
 	return day
 }
 
-func calendarRecurrenceDetails(r *calendarWireRecurrence) *RecurrenceDetails {
+func calendarRecurrenceDetails(r *wireRecurrence) *RecurrenceDetails {
 	d := &RecurrenceDetails{}
 	if p := r.Pattern; p != nil {
 		d.PatternType = calendarEnum(p.Type, calendarPatternTypes...)
@@ -874,11 +845,11 @@ func calendarRecurrenceDetails(r *calendarWireRecurrence) *RecurrenceDetails {
 	return d
 }
 
-// calendarRecurrenceInput builds a never-ending recurrence from a simple
+// newWireRecurrence builds a never-ending recurrence from a simple
 // recurrence name, anchored on start.
-func calendarRecurrenceInput(recurrence string, start time.Time) (*calendarWireRecurrence, error) {
+func newWireRecurrence(recurrence string, start time.Time) (*wireRecurrence, error) {
 	interval := int32(1)
-	pattern := &calendarWirePattern{Interval: &interval}
+	pattern := &wireRecurrencePattern{Interval: &interval}
 
 	switch recurrence {
 	case "daily":
@@ -903,14 +874,14 @@ func calendarRecurrenceInput(recurrence string, start time.Time) (*calendarWireR
 		return nil, fmt.Errorf("invalid recurrence %q: use daily, weekdays, weekly, monthly, or yearly", recurrence)
 	}
 
-	return &calendarWireRecurrence{
+	return &wireRecurrence{
 		Pattern: pattern,
-		Range:   &calendarWireRange{Type: "noEnd", StartDate: start.Format("2006-01-02")},
+		Range:   &wireRecurrenceRange{Type: "noEnd", StartDate: start.Format("2006-01-02")},
 	}, nil
 }
 
-// calendarFormatRecurrence converts a recurrence pattern to a human-readable string.
-func calendarFormatRecurrence(r *calendarWireRecurrence) string {
+// formatWireRecurrence converts a recurrence pattern to a human-readable string.
+func formatWireRecurrence(r *wireRecurrence) string {
 	p := r.Pattern
 	if p == nil {
 		return ""

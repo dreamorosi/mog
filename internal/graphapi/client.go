@@ -11,19 +11,10 @@ import (
 	"net/url"
 	"os"
 	"strings"
-
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	khttp "github.com/microsoft/kiota-http-go"
-	msgraphsdk "github.com/microsoftgraph/msgraph-sdk-go"
-	graphcore "github.com/microsoftgraph/msgraph-sdk-go-core"
-	graphauth "github.com/microsoftgraph/msgraph-sdk-go-core/authentication"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
-// Client wraps the Graph SDK client
+// Client calls Microsoft Graph for one signed-in account.
 type Client struct {
-	inner        *msgraphsdk.GraphServiceClient
 	rest         *restClient
 	immutableIDs bool
 
@@ -76,71 +67,20 @@ func (c *Client) ensureMaySend() error {
 	return nil
 }
 
-// NewClient creates a new Graph API client from a token credential
-func NewClient(cred azcore.TokenCredential) (*Client, error) {
-	return newClient(cred, false)
+// NewClient creates a new Graph API client that authenticates with tokens.
+func NewClient(tokens TokenSource) (*Client, error) {
+	return &Client{rest: newRESTClient(tokens, nil, nil)}, nil
 }
 
 // NewClientVerbose creates a new Graph API client with HTTP request/response logging to stderr
-func NewClientVerbose(cred azcore.TokenCredential) (*Client, error) {
-	return newClient(cred, true)
-}
-
-func newClient(cred azcore.TokenCredential, verbose bool) (*Client, error) {
-	var logOut io.Writer
-	if verbose {
-		logOut = os.Stderr
-	}
-	rest := newRESTClient(azcoreTokenSource{cred}, nil, logOut)
-
-	if !verbose {
-		inner, err := msgraphsdk.NewGraphServiceClientWithCredentials(cred, nil)
-		if err != nil {
-			return nil, err
-		}
-		return &Client{inner: inner, rest: rest}, nil
-	}
-
-	// Verbose mode rebuilds the client with the SDK's own Graph middleware
-	// pipeline — telemetry plus the built-in /users/me-token-to-replace → /me URL
-	// rewrite (msgraph-sdk-go-core graph_client_factory.go ReplacementPairs) — and
-	// appends a logging handler as the innermost middleware so it observes the
-	// final, post-rewrite request. The /me rewrite is part of the default pipeline,
-	// so personal Microsoft accounts (MSA/outlook.com) need no special handling;
-	// passing nil scopes/hosts to the core auth provider applies the same Graph
-	// defaults the standard constructor uses.
-	auth, err := graphauth.NewAzureIdentityAuthenticationProviderWithScopesAndValidHosts(cred, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	opts := msgraphsdk.GetDefaultClientOptions()
-	middlewares := append(graphcore.GetDefaultMiddlewaresWithOptions(&opts), &loggingMiddleware{})
-	httpClient := graphcore.GetDefaultClient(&opts, middlewares...)
-
-	adapter, err := msgraphsdk.NewGraphRequestAdapterWithParseNodeFactoryAndSerializationWriterFactoryAndHttpClient(auth, nil, nil, httpClient)
-	if err != nil {
-		return nil, err
-	}
-	return &Client{inner: msgraphsdk.NewGraphServiceClient(adapter), rest: rest}, nil
-}
-
-// azcoreTokenSource adapts the SDK credential to TokenSource while both
-// clients coexist.
-type azcoreTokenSource struct{ cred azcore.TokenCredential }
-
-func (s azcoreTokenSource) Token(ctx context.Context) (string, error) {
-	tok, err := s.cred.GetToken(ctx, policy.TokenRequestOptions{})
-	if err != nil {
-		return "", err
-	}
-	return tok.Token, nil
+func NewClientVerbose(tokens TokenSource) (*Client, error) {
+	return &Client{rest: newRESTClient(tokens, nil, os.Stderr)}, nil
 }
 
 // loggingMiddleware logs HTTP requests and responses (redacting Authorization
-// headers) to out. It runs as the innermost middleware so it sees the request as
-// it goes on the wire, after URL rewriting and telemetry handlers have applied.
-// As an http.RoundTripper it sends through next.
+// headers) to out. It is the transport under authTransport, so it sees each
+// request as it goes on the wire, redirects included, and sends it through
+// next.
 type loggingMiddleware struct {
 	out  io.Writer
 	next http.RoundTripper
@@ -148,16 +88,6 @@ type loggingMiddleware struct {
 
 // RoundTrip logs one exchange sent through m.next.
 func (m *loggingMiddleware) RoundTrip(req *http.Request) (*http.Response, error) {
-	return m.exchange(req, m.next.RoundTrip)
-}
-
-func (m *loggingMiddleware) Intercept(pipeline khttp.Pipeline, middlewareIndex int, req *http.Request) (*http.Response, error) {
-	return m.exchange(req, func(r *http.Request) (*http.Response, error) {
-		return pipeline.Next(r, middlewareIndex)
-	})
-}
-
-func (m *loggingMiddleware) exchange(req *http.Request, next func(*http.Request) (*http.Response, error)) (*http.Response, error) {
 	w := m.out
 	if w == nil {
 		w = os.Stderr
@@ -169,7 +99,7 @@ func (m *loggingMiddleware) exchange(req *http.Request, next func(*http.Request)
 		fmt.Fprintf(w, "[verbose]     %s: %s\n", k, redactHeader(k, vs))
 	}
 
-	resp, err := next(req)
+	resp, err := m.next.RoundTrip(req)
 	if err != nil {
 		// Go's transport errors quote the URL, so only their kind is logged.
 		fmt.Fprintf(w, "[verbose] <-- error: %s\n", errorKind(err))
@@ -182,8 +112,7 @@ func (m *loggingMiddleware) exchange(req *http.Request, next func(*http.Request)
 	}
 
 	// Only a non-2xx body is dumped, so only one is read here. It is read in
-	// full, up to maxErrorBody, and its connection closed: the retry handler
-	// outside this one drops a 429 or 5xx without closing it. A read error is
+	// full, up to maxErrorBody, and its connection closed. A read error is
 	// kept for the caller. A successful body, such as a file download, passes
 	// through untouched, keeping both its streaming and any error that ends it.
 	if resp.Body != nil && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
@@ -325,22 +254,4 @@ func redactHeader(key string, values []string) string {
 		return "<redacted>"
 	}
 	return strings.Join(values, ", ")
-}
-
-// Inner returns the underlying Graph SDK client
-func (c *Client) Inner() *msgraphsdk.GraphServiceClient {
-	return c.inner
-}
-
-// targetUser returns the user-scoped request builder for the target mailbox, or
-// the signed-in user's mailbox when target is empty. Both Me() and
-// Users().ByUserId() return the same *UserItemRequestBuilder type because the
-// kiota-generated SDK reuses item-level builders across the /me and /users/{id}
-// aliases — so the same chained calls work for either scope. Callers pass an
-// empty target to keep the existing /me behavior.
-func (c *Client) targetUser(target string) *users.UserItemRequestBuilder {
-	if target == "" {
-		return c.inner.Me()
-	}
-	return c.inner.Users().ByUserId(target)
 }

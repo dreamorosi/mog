@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-
 	"github.com/dreamorosi/mog/internal/config"
 	"github.com/dreamorosi/mog/internal/msauth"
 )
@@ -38,9 +36,9 @@ func TestAuthCleanOrphanedTokenInvalidatesCachedCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCachedCredential: %v", err)
 	}
-	tok, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{})
-	if err != nil || tok.Token != "at-orphan" {
-		t.Fatalf("initial GetToken = (%q, %v), want (at-orphan, nil)", tok.Token, err)
+	tok, err := cred.Token(context.Background())
+	if err != nil || tok != "at-orphan" {
+		t.Fatalf("initial Token = (%q, %v), want (at-orphan, nil)", tok, err)
 	}
 
 	// No account metadata file exists in AccountsDir, so `auth clean` takes the
@@ -54,7 +52,7 @@ func TestAuthCleanOrphanedTokenInvalidatesCachedCredential(t *testing.T) {
 		t.Fatalf("AuthCleanCmd.Run: %v", err)
 	}
 
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err == nil {
+	if _, err := cred.Token(context.Background()); err == nil {
 		t.Fatal("expected cached credential to fail after orphaned-token cleanup")
 	}
 }
@@ -93,8 +91,8 @@ func TestAuthCleanOrphanedTokenFailsWhenEpochWriteFails(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetCachedCredential: %v", err)
 	}
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err != nil {
-		t.Fatalf("initial GetToken: %v", err)
+	if _, err := cred.Token(context.Background()); err != nil {
+		t.Fatalf("initial Token: %v", err)
 	}
 
 	// Create the epoch marker path as a directory so lockAccount succeeds
@@ -134,7 +132,7 @@ func TestAuthCleanOrphanedTokenFailsWhenEpochWriteFails(t *testing.T) {
 	if err := (&AuthCleanCmd{}).Run(runCtx); err != nil {
 		t.Fatalf("retry AuthCleanCmd.Run after fixing epoch path: %v", err)
 	}
-	if _, err := cred.GetToken(context.Background(), policy.TokenRequestOptions{}); err == nil {
+	if _, err := cred.Token(context.Background()); err == nil {
 		t.Fatal("expected previously cached credential to fail after recovery cleanup")
 	}
 }

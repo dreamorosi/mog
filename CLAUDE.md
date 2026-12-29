@@ -21,7 +21,7 @@ go mod tidy         # After changing dependencies
 
 - **CLI framework**: `github.com/alecthomas/kong` — commands are Go structs with `Run(ctx *RunContext) error`
 - **Auth**: Raw OAuth2 against `login.microsoftonline.com` — no MSAL. Two flows: device code (default) and authorization-code + PKCE via system browser with a loopback listener (`--browser`, in `internal/msauth/authcode.go`) for tenants whose Conditional Access requires a compliant device or blocks device code. Both use PKCE (RFC 7636). Scopes defined in `internal/msauth/scopes.go`. Enterprise-only scopes (`MailboxSettings.ReadWrite`, `User.ReadBasic.All`) are only requested with `--enterprise` flag — personal accounts cannot consent to them. Token refresh is serialized per-email via `sync.Map` of mutexes to prevent race conditions
-- **API**: Official `msgraph-sdk-go` wrapped in `internal/graphapi/` for ergonomic access
+- **API**: A small hand-written Microsoft Graph REST client in `internal/graphapi/rest.go` (`c.rest.do`/`doLimited`/`send`) — no Graph SDK. It adds the bearer token only to HTTPS requests for `graph.microsoft.com`, retries 429/503/504 honouring `Retry-After`, and decodes Graph errors into `*GraphError`. Each resource decodes Graph's JSON into unexported wire types (`wire.go`, `mail_wire.go`, `calendarWire*`, `contactWire`, `todoWire*`, `drive*`) and maps them onto the exported result types
 - **Secrets**: OS keyring via `github.com/99designs/keyring` (macOS Keychain, Linux Secret Service, Windows WinCred). `MOG_KEYRING_BACKEND=auto|keychain|secret-service|kwallet|wincred|pass|file` selects the store (`internal/secrets/backend.go`); `auto` warns on stderr when it falls back to the encrypted file backend, a named backend never falls back. File-backend password prompt writes to stderr (not stdout) to avoid corrupting piped output. Set `MOG_KEYRING_PASSWORD` for headless/non-interactive use; empty passphrases are rejected
 - **Output**: JSON envelope (`--json`), aligned table (default), TSV (`--plain`)
 - **Provider parity**: calendar JSON supports opt-in `--body-format text|html`, stable/lifecycle metadata, structured attendee responses, and lossless recurrence details. Mail and contact list/get/delta results expose provider synchronization IDs and timestamps. Calendar writes support `--transaction-id`, `--no-reminder`, `--location none`, and `--all-day`/`--timed` with validation.
@@ -32,7 +32,7 @@ go mod tidy         # After changing dependencies
 ## Key Patterns
 
 - `RunContext` (in `internal/cmd/root.go`) lazily initializes the Graph client — auth commands skip it
-- Graph SDK uses pointer types everywhere — always nil-check: `if x.GetFoo() != nil { *x.GetFoo() }`
+- Build mailbox paths with `userPath(target, segments...)` (`/me/...` or `/users/{target}/...`, each segment escaped) and pass OData options as `url.Values` keys such as `$select`; follow a continuation link only after `validateGraphContinuation`
 - Each command is in its own file: `mail_list.go`, `mail_get.go`, etc.
 - Desire paths in `desire_paths.go` delegate to real commands (e.g. `SendCmd` creates `MailSendCmd`)
 - Config lives under `os.UserConfigDir()` (`~/.config/mog/` on Linux, `~/Library/Application Support/mog/` on macOS), tokens in OS keyring keyed by `mog:token:<email>`
@@ -79,7 +79,7 @@ Add `untrusted:"true"` to the struct tag of any externally-controlled free-text 
 3. Only convert for table/plain output — JSON keeps RFC3339 UTC strings (`...Z`). When pulling a value from Graph's `DateTimeTimeZone.GetDateTime()` into a JSON-tagged field, wrap the deref with `normalizeGraphUTC(...)` so the emitted string has a zone suffix.
 
 ### Changing Graph API calls
-Edit files in `internal/graphapi/` — these wrap the verbose SDK calls into simple methods returning plain structs.
+Edit files in `internal/graphapi/` — these wrap Graph REST calls (`c.rest`) into simple methods returning plain structs.
 
 When adding provider metadata, update the relevant `$select` lists for list/get/delta paths, preserve `untrusted:"true"` on externally-authored prose, add fixture coverage under `internal/graphapi`, and advertise stable agent-facing capabilities in `internal/cmd/version.go` when the output contract changes.
 
@@ -89,23 +89,12 @@ Pushing a `vX.Y.Z` tag triggers `.github/workflows/release.yml`, which runs gore
 
 ## Dependencies
 
-The project uses `msgraph-sdk-go` v1.96.0 which has some naming quirks:
-- Attendee type uses `SetTypeEscaped()` not `SetType()` (Go keyword collision)
-- Contact emails use `models.NewEmailAddress()` not `NewTypedEmailAddress()` — supports multiple emails as `[]EmailAddressable`
-- Contact phones: `GetBusinessPhones()`, `GetHomePhones()`, `GetMobilePhone()` (no unified `GetPhones()`)
-- Contact addresses: `GetBusinessAddress()`, `GetHomeAddress()`, `GetOtherAddress()` return `PhysicalAddressable`; use `models.NewPhysicalAddress()` to create
-- Contact birthday: `GetBirthday()` / `SetBirthday()` takes `*time.Time`
-- Message item request builders: `ItemMessagesMessageItemRequestBuilder*` (note double "Messages")
-- Message rules: `targetUser(target).MailFolders().ByMailFolderId("inbox").MessageRules()` for CRUD; requires `MailboxSettings.ReadWrite` scope
-- People API: `Me().People()` with `$search` query parameter; falls back to `/users` directory search (requires `ConsistencyLevel: eventual` header) when People API returns empty
-- Message rules: `SetSequence()` must be >= 1 (Graph API rejects 0)
-- FindMeetingTimes: `Me().FindMeetingTimes().Post()` returns `MeetingTimeSuggestionsResultable`
-- Recurrence pattern: `event.GetRecurrence().GetPattern().GetTypeEscaped()` (uses `GetTypeEscaped` not `GetType`)
-- ISODuration: use `serialization.NewDuration()` from `kiota-abstractions-go` for meeting duration
-- Todo checklist items: `Me().Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems()`
-- Todo attachments: `TaskFileAttachment` type for upload; `ByAttachmentBaseId()` for get/delete
-- Todo linked resources: `Me().Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).LinkedResources()`
-- Drive: `Me().Drive()` for default drive, `Me().Drives()` for all drives, `Drives().ByDriveId(id)` for specific drive
-- DriveItems: `Drives().ByDriveId(id).Items().ByDriveItemId(itemID)` for item operations; `.Children()` for folder contents; `.Content()` for file download/upload
-- Drive path-based access requires raw URL builders: `drives.NewItemItemsDriveItemItemRequestBuilder(rawURL, c.inner.GetAdapter())` with URL pattern `/drives/{id}/root:/{path}:`
-- Drive sharing: `CreateLink().Post()` body uses `SetTypeEscaped()` not `SetType()` (same Go keyword collision as Attendee)
+Graph is called over plain `net/http`; there is no `msgraph-sdk-go`, kiota or azcore. Graph API quirks the wire code relies on:
+- Attendee, recurrence pattern and sharing-link `type` are plain JSON `type` properties
+- Contacts have multiple `emailAddresses`, separate `businessPhones`/`homePhones`/`mobilePhone`, and `businessAddress`/`homeAddress`/`otherAddress` physical addresses; `birthday` is a full ISO date-time
+- Message rules live under `mailFolders/inbox/messageRules`; they require the `MailboxSettings.ReadWrite` scope and `sequence` must be >= 1
+- People API: `/me/people` with `$search`; falls back to `/users` directory search (requires `ConsistencyLevel: eventual`) when People returns nothing
+- `findMeetingTimes` and `calendar/getSchedule` are read-only POSTs (listed in `readOnlyMutationException`)
+- The first `/delta` call names the function as `delta()`; continuations replay the returned `@odata.nextLink`/`@odata.deltaLink` as is. Page size goes in `Prefer: odata.maxpagesize`, never `$top`
+- Todo attachments upload as `#microsoft.graph.taskFileAttachment` with base64 `contentBytes`
+- Drive path-based access uses `/drives/{id}/root:/{path}:` with the path escaped by `url.PathEscape` per segment; item-ID routes escape the drive ID like any other segment

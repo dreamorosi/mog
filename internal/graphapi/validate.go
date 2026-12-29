@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models/odataerrors"
 )
 
 // graphTimeZoneUTC is the time zone string Microsoft Graph expects on dateTimeTimeZone values.
@@ -149,42 +147,6 @@ func graphErrorMessage(err error) string {
 			return msg
 		}
 	}
-	var odataErr *odataerrors.ODataError
-	if errors.As(err, &odataErr) {
-		if main := odataErr.GetErrorEscaped(); main != nil {
-			msg := ""
-			if main.GetCode() != nil {
-				msg = *main.GetCode()
-			}
-			if main.GetMessage() != nil && *main.GetMessage() != "" {
-				if msg != "" {
-					msg += ": "
-				}
-				msg += *main.GetMessage()
-			}
-			// Check error details for additional context
-			for _, d := range main.GetDetails() {
-				if d.GetCode() != nil || d.GetMessage() != nil {
-					detail := ""
-					if d.GetCode() != nil {
-						detail = *d.GetCode()
-					}
-					if d.GetMessage() != nil && *d.GetMessage() != "" {
-						if detail != "" {
-							detail += ": "
-						}
-						detail += *d.GetMessage()
-					}
-					if detail != "" {
-						msg += " (" + detail + ")"
-					}
-				}
-			}
-			if msg != "" {
-				return msg
-			}
-		}
-	}
 	if err != nil {
 		s := err.Error()
 		if s != "" {
@@ -197,7 +159,7 @@ func graphErrorMessage(err error) string {
 // graphError carries a rendered message alongside the failure it describes.
 //
 // The rendering and the cause have to travel together. A reader needs the
-// provider code in the text, because ODataError.Error() returns only the
+// provider code in the text, because GraphError.Error() returns only the
 // message, and ErrorMetadata needs the original error still in the chain to read
 // that code and the HTTP status back out for --json. Formatting with %s gives the
 // first and loses the second; wrapping with %w gives the second and loses the
@@ -226,20 +188,6 @@ func ErrorMetadata(err error) (code string, status int) {
 			code = gerr.Code
 		}
 		status := gerr.StatusCode
-		if status <= 0 {
-			status = 500
-		}
-		return code, status
-	}
-	var odataErr *odataerrors.ODataError
-	if errors.As(err, &odataErr) {
-		code := "GraphError"
-		if main := odataErr.GetErrorEscaped(); main != nil {
-			if value := main.GetCode(); value != nil && *value != "" {
-				code = *value
-			}
-		}
-		status := odataErr.GetStatusCode()
 		if status <= 0 {
 			status = 500
 		}

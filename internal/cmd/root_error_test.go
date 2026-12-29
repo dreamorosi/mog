@@ -8,19 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/microsoftgraph/msgraph-sdk-go/models/odataerrors"
+	"github.com/dreamorosi/mog/internal/graphapi"
 )
 
 func TestWriteCommandErrorUsesStructuredJSONForGraphFailure(t *testing.T) {
 	t.Parallel()
-	graphErr := odataerrors.NewODataError()
-	mainErr := odataerrors.NewMainError()
 	code := "ErrorItemNotFound"
 	message := "The specified object was not found."
-	mainErr.SetCode(&code)
-	mainErr.SetMessage(&message)
-	graphErr.SetErrorEscaped(mainErr)
-	graphErr.SetStatusCode(404)
+	graphErr := &graphapi.GraphError{StatusCode: 404, Code: code, Message: message}
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
