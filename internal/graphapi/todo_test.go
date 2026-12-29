@@ -351,10 +351,10 @@ func TestUpdateTodoTaskPatchesOnlyTheFieldsSet(t *testing.T) {
 		},
 		{name: "clearing the reminder turns it off", reminder: str(""), want: `{"isReminderOn":false}`},
 		{name: "empty categories clear them", categories: &[]string{}, want: `{"categories":[]}`},
-		// The SDK sent nothing for a property set to nil, so an empty due,
-		// start or recurrence value and a nil category list stay out of the
-		// patch.
-		{name: "empty values the SDK dropped", title: str("T"), due: str(""), start: str(""), recurrence: str(""), categories: new([]string), want: `{"title":"T"}`},
+		{name: "clearing due, start and recurrence sends null", title: str("T"), due: str(""), start: str(""), recurrence: str(""),
+			want: `{"title":"T","dueDateTime":null,"startDateTime":null,"recurrence":null}`},
+		{name: "clearing only the due date", due: str(""), want: `{"dueDateTime":null}`},
+		{name: "a nil category list stays out of the patch", title: str("T"), categories: new([]string), want: `{"title":"T"}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
