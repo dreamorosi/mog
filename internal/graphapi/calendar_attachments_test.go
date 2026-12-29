@@ -12,14 +12,14 @@ func TestCalendarAttachmentLifecycleUsesEventRoute(t *testing.T) {
 	client := testGraphClient(t, func(req *http.Request) *http.Response {
 		switch req.Method {
 		case http.MethodGet:
-			if req.URL.Path == meBuilderPath+"/events/event-id/attachments" {
+			if req.URL.Path == "/v1.0/me/events/event-id/attachments" {
 				return graphJSONResponse(req, `{"value":[{"id":"attachment-id","name":"notes.txt","contentType":"text/plain","size":4}]}`)
 			}
-			if req.URL.Path == meBuilderPath+"/events/event-id/attachments/attachment-id" {
+			if req.URL.Path == "/v1.0/me/events/event-id/attachments/attachment-id" {
 				return graphJSONResponse(req, `{"@odata.type":"#microsoft.graph.fileAttachment","id":"attachment-id","name":"notes.txt","contentType":"text/plain","size":4,"contentBytes":"dGVzdA=="}`)
 			}
 		case http.MethodPost:
-			if req.URL.Path != meBuilderPath+"/events/event-id/attachments" {
+			if req.URL.Path != "/v1.0/me/events/event-id/attachments" {
 				t.Fatalf("POST path = %q", req.URL.Path)
 			}
 			var payload map[string]any
@@ -31,7 +31,7 @@ func TestCalendarAttachmentLifecycleUsesEventRoute(t *testing.T) {
 			}
 			return graphJSONResponse(req, `{"@odata.type":"#microsoft.graph.fileAttachment","id":"attachment-id","name":"notes.txt","contentType":"text/plain","size":4}`)
 		case http.MethodDelete:
-			if req.URL.Path != meBuilderPath+"/events/event-id/attachments/attachment-id" {
+			if req.URL.Path != "/v1.0/me/events/event-id/attachments/attachment-id" {
 				t.Fatalf("DELETE path = %q", req.URL.Path)
 			}
 			return graphEmptyResponse(req)

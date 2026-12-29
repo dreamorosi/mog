@@ -1,15 +1,19 @@
 package graphapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/microsoft/kiota-abstractions-go/serialization"
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -132,77 +136,44 @@ type CalendarInfo struct {
 func (c *Client) ListEvents(ctx context.Context, target string, startTime, endTime time.Time, calendarID string, top int32, preference BodyPreference) ([]CalendarEvent, error) {
 	top = clampTop(top)
 
-	headers, options, contract, err := newBodyResponseContract(preference)
+	header, err := calendarBodyHeader(preference)
 	if err != nil {
 		return nil, err
 	}
-	startStr := startTime.UTC().Format("2006-01-02T15:04:05")
-	endStr := endTime.UTC().Format("2006-01-02T15:04:05")
-
-	queryParams := &users.ItemCalendarViewRequestBuilderGetQueryParameters{
-		StartDateTime: &startStr,
-		EndDateTime:   &endStr,
-		Top:           &top,
-		Select:        []string{"id", "subject", "start", "end", "originalStartTimeZone", "originalEndTimeZone", "location", "organizer", "attendees", "isAllDay", "isOnlineMeeting", "onlineMeetingUrl", "showAs", "bodyPreview", "recurrence", "iCalUId", "changeKey", "type", "seriesMasterId", "originalStart", "isCancelled", "isReminderOn", "reminderMinutesBeforeStart", "responseStatus", "transactionId"},
-		Orderby:       []string{"start/dateTime"},
-	}
+	fields := []string{"id", "subject", "start", "end", "originalStartTimeZone", "originalEndTimeZone", "location", "organizer", "attendees", "isAllDay", "isOnlineMeeting", "onlineMeetingUrl", "showAs", "bodyPreview", "recurrence", "iCalUId", "changeKey", "type", "seriesMasterId", "originalStart", "isCancelled", "isReminderOn", "reminderMinutesBeforeStart", "responseStatus", "transactionId"}
 	if preference != BodyDefault {
-		queryParams.Select = append(queryParams.Select, "body")
+		fields = append(fields, "body")
 	}
+	query := url.Values{}
+	query.Set("startDateTime", startTime.UTC().Format("2006-01-02T15:04:05"))
+	query.Set("endDateTime", endTime.UTC().Format("2006-01-02T15:04:05"))
+	query.Set("$top", strconv.Itoa(int(top)))
+	query.Set("$select", strings.Join(fields, ","))
+	query.Set("$orderby", "start/dateTime")
 
+	path := userPath(target, "calendarView")
 	if calendarID != "" {
 		if err := validateID(calendarID, "calendar ID"); err != nil {
 			return nil, err
 		}
-		calConfig := &users.ItemCalendarsItemCalendarViewRequestBuilderGetRequestConfiguration{
-			Headers: headers, Options: options,
-			QueryParameters: &users.ItemCalendarsItemCalendarViewRequestBuilderGetQueryParameters{
-				StartDateTime: &startStr,
-				EndDateTime:   &endStr,
-				Top:           &top,
-				Select:        queryParams.Select,
-				Orderby:       queryParams.Orderby,
-			},
-		}
-		resp, err := c.targetUser(target).Calendars().ByCalendarId(calendarID).CalendarView().Get(ctx, calConfig)
-		if err != nil {
-			return nil, fmt.Errorf("listing events: %w", err)
-		}
-		if resp == nil {
-			return nil, fmt.Errorf("listing events: %w", errNilResponse)
-		}
-		if err := contract.verify(); err != nil {
-			return nil, fmt.Errorf("listing events: %w", err)
-		}
-		events := make([]CalendarEvent, 0, len(resp.GetValue()))
-		for _, e := range resp.GetValue() {
-			events = append(events, convertEvent(e))
-		}
-		if err := verifyCalendarBody(events, preference); err != nil {
-			return nil, fmt.Errorf("listing events: %w", err)
-		}
-		return events, nil
+		path = userPath(target, "calendars", calendarID, "calendarView")
 	}
 
-	config := &users.ItemCalendarViewRequestBuilderGetRequestConfiguration{
-		Headers: headers, Options: options,
-		QueryParameters: queryParams,
-	}
-
-	resp, err := c.targetUser(target).CalendarView().Get(ctx, config)
+	var page *collectionPage[calendarWireEvent]
+	respHeader, err := c.calendarDo(ctx, apiRequest{method: http.MethodGet, path: path, query: query, header: header}, maxResponseBody, &page)
 	if err != nil {
 		return nil, fmt.Errorf("listing events: %w", err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("listing events: %w", errNilResponse)
 	}
-	if err := contract.verify(); err != nil {
+	if err := verifyPreferenceApplied(respHeader.Values(preferenceAppliedHeader), preference); err != nil {
 		return nil, fmt.Errorf("listing events: %w", err)
 	}
 
-	events := make([]CalendarEvent, 0, len(resp.GetValue()))
-	for _, e := range resp.GetValue() {
-		events = append(events, convertEvent(e))
+	events := make([]CalendarEvent, 0, len(page.Value))
+	for i := range page.Value {
+		events = append(events, calendarEventFromWire(&page.Value[i]))
 	}
 	if err := verifyCalendarBody(events, preference); err != nil {
 		return nil, fmt.Errorf("listing events: %w", err)
@@ -216,21 +187,22 @@ func (c *Client) GetEvent(ctx context.Context, target, eventID string, preferenc
 	if err := validateID(eventID, "event ID"); err != nil {
 		return nil, err
 	}
-	headers, options, contract, err := newBodyResponseContract(preference)
+	header, err := calendarBodyHeader(preference)
 	if err != nil {
 		return nil, err
 	}
-	event, err := c.targetUser(target).Events().ByEventId(eventID).Get(ctx, &users.ItemEventsEventItemRequestBuilderGetRequestConfiguration{Headers: headers, Options: options})
+	var event *calendarWireEvent
+	respHeader, err := c.calendarDo(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID), header: header}, maxResponseBody, &event)
 	if err != nil {
 		return nil, fmt.Errorf("getting event: %w", err)
 	}
-	if err := contract.verify(); err != nil {
+	if err := verifyPreferenceApplied(respHeader.Values(preferenceAppliedHeader), preference); err != nil {
 		return nil, fmt.Errorf("getting event: %w", err)
 	}
-	e := convertEvent(event)
-	if event.GetBody() != nil && event.GetBody().GetContent() != nil {
-		e.Body = *event.GetBody().GetContent()
+	if event == nil {
+		return nil, fmt.Errorf("getting event: %w", errNilResponse)
 	}
+	e := calendarEventFromWire(event)
 	if err := verifyCalendarBody([]CalendarEvent{e}, preference); err != nil {
 		return nil, fmt.Errorf("getting event: %w", err)
 	}
@@ -247,6 +219,43 @@ func verifyCalendarBody(events []CalendarEvent, preference BodyPreference) error
 		}
 	}
 	return nil
+}
+
+// calendarBodyHeader returns the Prefer header that asks Graph for preference,
+// or nil for Graph's default body format.
+func calendarBodyHeader(preference BodyPreference) (http.Header, error) {
+	value, err := preference.headerValue()
+	if err != nil || preference == BodyDefault {
+		return nil, err
+	}
+	return http.Header{preferHeader: []string{value}}, nil
+}
+
+// calendarDo is rest.do for calls that need the response headers or a larger
+// size limit. A 204 or an empty body leaves out untouched.
+func (c *Client) calendarDo(ctx context.Context, req apiRequest, limit int64, out any) (http.Header, error) {
+	resp, err := c.rest.send(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return resp.Header, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, fmt.Errorf("reading Graph response: %w", err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("graph response exceeds %d bytes", limit)
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return resp.Header, nil
+	}
+	if err := json.Unmarshal(data, out); err != nil {
+		return nil, fmt.Errorf("decoding Graph response: %w", err)
+	}
+	return resp.Header, nil
 }
 
 func (c *Client) CreateEvent(ctx context.Context, target string, opts *CreateEventOptions) (*CalendarEvent, error) {
@@ -278,80 +287,56 @@ func (c *Client) CreateEvent(ctx context.Context, target string, opts *CreateEve
 	if opts.IsAllDay && !validAllDayRange(opts.Start, opts.End) {
 		return nil, fmt.Errorf("all-day events require start and end at midnight with end after start")
 	}
-	event := models.NewEvent()
-	event.SetSubject(&opts.Subject)
+	event := &calendarEventInput{ODataType: calendarEventODataType, Subject: &opts.Subject}
 
-	startDt := models.NewDateTimeTimeZone()
-	startStr := eventBoundary(opts.Start, opts.IsAllDay)
-	startDt.SetDateTime(&startStr)
 	timeZone := opts.TimeZone
 	if timeZone == "" {
 		timeZone = graphTimeZoneUTC
 	}
-	startDt.SetTimeZone(&timeZone)
-	event.SetStart(startDt)
+	event.Start = &wireDateTimeTimeZone{DateTime: eventBoundary(opts.Start, opts.IsAllDay), TimeZone: timeZone}
+	event.End = &wireDateTimeTimeZone{DateTime: eventBoundary(opts.End, opts.IsAllDay), TimeZone: timeZone}
 
-	endDt := models.NewDateTimeTimeZone()
-	endStr := eventBoundary(opts.End, opts.IsAllDay)
-	endDt.SetDateTime(&endStr)
-	endDt.SetTimeZone(&timeZone)
-	event.SetEnd(endDt)
-
-	event.SetIsAllDay(&opts.IsAllDay)
-	event.SetIsOnlineMeeting(&opts.IsOnlineMeeting)
+	event.IsAllDay = &opts.IsAllDay
+	event.IsOnlineMeeting = &opts.IsOnlineMeeting
 	if err := applyEventReminder(event, opts.ReminderOn, opts.ReminderMinutes); err != nil {
 		return nil, err
 	}
-	if opts.TransactionID != "" {
-		event.SetTransactionId(&opts.TransactionID)
-	}
+	event.TransactionID = opts.TransactionID
 	if opts.Body != nil {
-		event.SetBody(newEventBody(opts.Body.Content, opts.Body.HTML))
+		event.Body = newEventBody(opts.Body.Content, opts.Body.HTML)
 	}
 
 	if opts.Location != "" {
-		loc := models.NewLocation()
-		loc.SetDisplayName(&opts.Location)
-		event.SetLocation(loc)
+		event.Location = &calendarLocationInput{DisplayName: opts.Location}
 	}
 
-	if len(opts.Attendees) > 0 {
-		var atts []models.Attendeeable
-		for _, email := range opts.Attendees {
-			if err := ValidateEmail(email); err != nil {
-				return nil, fmt.Errorf("invalid attendee email: %w", err)
-			}
-			att := models.NewAttendee()
-			addr := models.NewEmailAddress()
-			e := email
-			addr.SetAddress(&e)
-			att.SetEmailAddress(addr)
-			required := models.REQUIRED_ATTENDEETYPE
-			att.SetTypeEscaped(&required)
-			atts = append(atts, att)
+	for _, email := range opts.Attendees {
+		if err := ValidateEmail(email); err != nil {
+			return nil, fmt.Errorf("invalid attendee email: %w", err)
 		}
-		event.SetAttendees(atts)
+		event.Attendees = append(event.Attendees, newCalendarAttendee(calendarAttendeeODataType, email))
 	}
 
 	if opts.Recurrence != "" {
-		rec, err := buildRecurrence(opts.Recurrence, opts.Start)
+		rec, err := calendarRecurrenceInput(opts.Recurrence, opts.Start)
 		if err != nil {
 			return nil, err
 		}
-		event.SetRecurrence(rec)
+		event.Recurrence = rec
 	}
 
-	var created models.Eventable
-	var err error
-	if opts.CalendarID == "" {
-		created, err = c.targetUser(target).Events().Post(ctx, event, nil)
-	} else {
-		created, err = c.targetUser(target).Calendars().ByCalendarId(opts.CalendarID).Events().Post(ctx, event, nil)
+	path := userPath(target, "events")
+	if opts.CalendarID != "" {
+		path = userPath(target, "calendars", opts.CalendarID, "events")
 	}
-	if err != nil {
+	var created *calendarWireEvent
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: path, body: event}, &created); err != nil {
 		return nil, mailboxError("creating event", target, calendarGrantHint, err)
 	}
-	e := convertEvent(created)
+	if created == nil {
+		return nil, fmt.Errorf("creating event: %w", errNilResponse)
+	}
+	e := calendarEventFromWire(created)
 	return &e, nil
 }
 
@@ -377,43 +362,23 @@ func (c *Client) UpdateEvent(ctx context.Context, target string, opts *UpdateEve
 	if opts.AllDay != nil && *opts.AllDay && (opts.Start == nil || opts.End == nil || !validAllDayRange(*opts.Start, *opts.End)) {
 		return nil, fmt.Errorf("all-day updates require start and end at midnight with end after start")
 	}
-	event := models.NewEvent()
+	event := &calendarEventInput{ODataType: calendarEventODataType, Subject: opts.Subject}
 
-	if opts.Subject != nil {
-		event.SetSubject(opts.Subject)
+	allDay := opts.AllDay != nil && *opts.AllDay
+	timeZone := opts.TimeZone
+	if timeZone == "" {
+		timeZone = graphTimeZoneUTC
 	}
 	if opts.Start != nil {
-		startDt := models.NewDateTimeTimeZone()
-		allDay := opts.AllDay != nil && *opts.AllDay
-		startStr := eventBoundary(*opts.Start, allDay)
-		startDt.SetDateTime(&startStr)
-		timeZone := opts.TimeZone
-		if timeZone == "" {
-			timeZone = graphTimeZoneUTC
-		}
-		startDt.SetTimeZone(&timeZone)
-		event.SetStart(startDt)
+		event.Start = &wireDateTimeTimeZone{DateTime: eventBoundary(*opts.Start, allDay), TimeZone: timeZone}
 	}
 	if opts.End != nil {
-		endDt := models.NewDateTimeTimeZone()
-		allDay := opts.AllDay != nil && *opts.AllDay
-		endStr := eventBoundary(*opts.End, allDay)
-		endDt.SetDateTime(&endStr)
-		timeZone := opts.TimeZone
-		if timeZone == "" {
-			timeZone = graphTimeZoneUTC
-		}
-		endDt.SetTimeZone(&timeZone)
-		event.SetEnd(endDt)
+		event.End = &wireDateTimeTimeZone{DateTime: eventBoundary(*opts.End, allDay), TimeZone: timeZone}
 	}
 	if opts.Location != nil {
-		loc := models.NewLocation()
-		loc.SetDisplayName(opts.Location)
-		event.SetLocation(loc)
+		event.Location = &calendarLocationInput{DisplayName: *opts.Location}
 	}
-	if opts.AllDay != nil {
-		event.SetIsAllDay(opts.AllDay)
-	}
+	event.IsAllDay = opts.AllDay
 	if err := applyEventReminder(event, opts.ReminderOn, opts.ReminderMinutes); err != nil {
 		return nil, err
 	}
@@ -422,14 +387,17 @@ func (c *Client) UpdateEvent(ctx context.Context, target string, opts *UpdateEve
 		if err != nil {
 			return nil, err
 		}
-		event.SetBody(body)
+		event.Body = body
 	}
 
-	updated, err := c.targetUser(target).Events().ByEventId(opts.EventID).Patch(ctx, event, nil)
-	if err != nil {
+	var updated *calendarWireEvent
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPatch, path: userPath(target, "events", opts.EventID), body: event}, &updated); err != nil {
 		return nil, mailboxError("updating event", target, calendarGrantHint, err)
 	}
-	e := convertEvent(updated)
+	if updated == nil {
+		return nil, fmt.Errorf("updating event: %w", errNilResponse)
+	}
+	e := calendarEventFromWire(updated)
 	return &e, nil
 }
 
@@ -457,7 +425,7 @@ func eventBoundary(value time.Time, allDay bool) string {
 	return value.UTC().Format("2006-01-02T15:04:05")
 }
 
-func applyEventReminder(event models.Eventable, on *bool, minutes *int32) error {
+func applyEventReminder(event *calendarEventInput, on *bool, minutes *int32) error {
 	if minutes != nil {
 		if *minutes < 0 {
 			return fmt.Errorf("reminder minutes must be nonnegative")
@@ -466,29 +434,26 @@ func applyEventReminder(event models.Eventable, on *bool, minutes *int32) error 
 			return fmt.Errorf("reminder minutes cannot be combined with a disabled reminder")
 		}
 		enabled := true
-		event.SetIsReminderOn(&enabled)
-		event.SetReminderMinutesBeforeStart(minutes)
+		event.IsReminderOn = &enabled
+		event.ReminderMinutesBeforeStart = minutes
 	} else if on != nil {
-		event.SetIsReminderOn(on)
+		event.IsReminderOn = on
 	}
 	return nil
 }
 
-func newEventBody(content string, isHTML bool) models.ItemBodyable {
-	body := models.NewItemBody()
-	body.SetContent(&content)
-	contentType := models.TEXT_BODYTYPE
+func newEventBody(content string, isHTML bool) *wireItemBody {
+	contentType := "text"
 	if isHTML {
-		contentType = models.HTML_BODYTYPE
+		contentType = "html"
 	}
-	body.SetContentType(&contentType)
-	return body
+	return &wireItemBody{ContentType: contentType, Content: content}
 }
 
 // eventBodyForUpdate protects the provider-generated online-meeting section.
 // Graph stores the join information inside the HTML body and warns that
 // replacing it without preserving that section disables the online meeting.
-func (c *Client) eventBodyForUpdate(ctx context.Context, target, eventID string, input *EventBodyInput) (models.ItemBodyable, error) {
+func (c *Client) eventBodyForUpdate(ctx context.Context, target, eventID string, input *EventBodyInput) (*wireItemBody, error) {
 	current, err := c.GetEvent(ctx, target, eventID, BodyHTML)
 	if err != nil {
 		return nil, fmt.Errorf("reading existing event body: %w", err)
@@ -538,8 +503,7 @@ func (c *Client) DeleteEvent(ctx context.Context, target, eventID string) error 
 	if err := c.ensureEventChangeMaySend(ctx, target, eventID); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Events().ByEventId(eventID).Delete(ctx, nil)
-	if err != nil {
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "events", eventID)}, nil); err != nil {
 		return mailboxError("deleting event", target, calendarGrantHint, err)
 	}
 	return nil
@@ -559,25 +523,28 @@ func (c *Client) ensureEventChangeMaySend(ctx context.Context, target, eventID s
 		return nil
 	}
 	refuse := func(why string) error { return fmt.Errorf("%w: %s", ErrNoSend, why) }
-	event, err := c.targetUser(target).Events().ByEventId(eventID).Get(ctx, &users.ItemEventsEventItemRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemEventsEventItemRequestBuilderGetQueryParameters{
-			Select: []string{"isOrganizer", "attendees", "type"},
-		},
-	})
+	query := url.Values{}
+	query.Set("$select", "isOrganizer,attendees,type")
+	var event *struct {
+		IsOrganizer *bool              `json:"isOrganizer"`
+		Type        string             `json:"type"`
+		Attendees   *[]json.RawMessage `json:"attendees"`
+	}
+	err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "events", eventID), query: query}, &event)
 	switch {
 	case err != nil:
 		return fmt.Errorf("%w: could not check whether the event notifies anyone: %w", ErrNoSend, err)
-	case event == nil || event.GetIsOrganizer() == nil:
+	case event == nil || event.IsOrganizer == nil:
 		return refuse("could not tell who organizes the event")
-	case !*event.GetIsOrganizer():
+	case !*event.IsOrganizer:
 		return nil
-	case event.GetTypeEscaped() == nil:
+	case calendarEnum(event.Type, calendarEventTypes...) == "":
 		return refuse("could not tell whether the event is part of a series")
-	case *event.GetTypeEscaped() == models.SERIESMASTER_EVENTTYPE:
+	case event.Type == "seriesMaster":
 		return refuse("the event is a recurring series, whose occurrences may have attendees")
-	case event.GetAttendees() == nil:
+	case event.Attendees == nil:
 		return refuse("could not tell whether the event has attendees")
-	case len(event.GetAttendees()) > 0:
+	case len(*event.Attendees) > 0:
 		return refuse("the event has attendees, who would be notified")
 	}
 	return nil
@@ -590,18 +557,18 @@ func (c *Client) RespondToEvent(ctx context.Context, target, eventID, response s
 	if err := validateID(eventID, "event ID"); err != nil {
 		return err
 	}
-	event := c.targetUser(target).Events().ByEventId(eventID)
-	var err error
+	var action string
 	switch response {
 	case "accept":
-		err = event.Accept().Post(ctx, users.NewItemEventsItemAcceptPostRequestBody(), nil)
+		action = "accept"
 	case "decline":
-		err = event.Decline().Post(ctx, users.NewItemEventsItemDeclinePostRequestBody(), nil)
+		action = "decline"
 	case "tentative":
-		err = event.TentativelyAccept().Post(ctx, users.NewItemEventsItemTentativelyAcceptPostRequestBody(), nil)
+		action = "tentativelyAccept"
 	default:
 		return fmt.Errorf("invalid response: %q (must be accept, decline, or tentative)", response)
 	}
+	err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: userPath(target, "events", eventID, action), body: struct{}{}}, nil)
 	if err != nil && target != "" {
 		return sharedMailboxItemError("responding to event", target, calendarGrantHint, err)
 	}
@@ -611,323 +578,385 @@ func (c *Client) RespondToEvent(ctx context.Context, target, eventID, response s
 // ListCalendars returns calendars from the target mailbox, or the signed-in
 // user's mailbox when target is empty. See ListEvents for scope requirements.
 func (c *Client) ListCalendars(ctx context.Context, target string) ([]CalendarInfo, error) {
-	resp, err := c.targetUser(target).Calendars().Get(ctx, nil)
-	if err != nil {
+	var page *collectionPage[struct {
+		ID    string `json:"id"`
+		Name  string `json:"name"`
+		Color string `json:"color"`
+		Owner struct {
+			Address string `json:"address"`
+		} `json:"owner"`
+	}]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: userPath(target, "calendars")}, &page); err != nil {
 		return nil, fmt.Errorf("listing calendars: %w", err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("listing calendars: %w", errNilResponse)
 	}
 
-	calendars := make([]CalendarInfo, 0, len(resp.GetValue()))
-	for _, cal := range resp.GetValue() {
-		ci := CalendarInfo{}
-		if cal.GetId() != nil {
-			ci.ID = *cal.GetId()
-		}
-		if cal.GetName() != nil {
-			ci.Name = *cal.GetName()
-		}
-		if cal.GetColor() != nil {
-			ci.Color = cal.GetColor().String()
-		}
-		if cal.GetOwner() != nil && cal.GetOwner().GetAddress() != nil {
-			ci.Owner = *cal.GetOwner().GetAddress()
-		}
-		calendars = append(calendars, ci)
+	calendars := make([]CalendarInfo, 0, len(page.Value))
+	for _, cal := range page.Value {
+		calendars = append(calendars, CalendarInfo{
+			ID:    cal.ID,
+			Name:  cal.Name,
+			Color: calendarEnum(cal.Color, calendarColors...),
+			Owner: cal.Owner.Address,
+		})
 	}
 	return calendars, nil
 }
 
-func convertEvent(e models.Eventable) CalendarEvent {
-	ev := CalendarEvent{}
-	ev.OriginalStartTimeZone = derefStr(e.GetOriginalStartTimeZone())
-	ev.OriginalEndTimeZone = derefStr(e.GetOriginalEndTimeZone())
-	if e.GetId() != nil {
-		ev.ID = *e.GetId()
+// Graph event JSON. Enum values outside the sets below read as unset, and
+// pointers keep "absent" apart from a zero value where the output does.
+
+const (
+	calendarEventODataType    = "#microsoft.graph.event"
+	calendarAttendeeODataType = "#microsoft.graph.attendee"
+)
+
+var (
+	calendarFreeBusyStatuses = []string{"unknown", "free", "tentative", "busy", "oof", "workingElsewhere"}
+	calendarAttendeeTypes    = []string{"required", "optional", "resource"}
+	calendarResponseTypes    = []string{"none", "organizer", "tentativelyAccepted", "accepted", "declined", "notResponded"}
+	calendarEventTypes       = []string{"singleInstance", "occurrence", "exception", "seriesMaster"}
+	calendarBodyTypes        = []string{"text", "html"}
+	calendarPatternTypes     = []string{"daily", "weekly", "absoluteMonthly", "relativeMonthly", "absoluteYearly", "relativeYearly"}
+	calendarDaysOfWeek       = []string{"sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
+	calendarWeekIndexes      = []string{"first", "second", "third", "fourth", "last"}
+	calendarRangeTypes       = []string{"endDate", "noEnd", "numbered"}
+	calendarColors           = []string{"auto", "lightBlue", "lightGreen", "lightOrange", "lightGray", "lightYellow", "lightTeal", "lightPink", "lightBrown", "lightRed", "maxColor"}
+)
+
+// calendarEnum returns value when it is one of known, and "" otherwise.
+func calendarEnum(value string, known ...string) string {
+	if slices.Contains(known, value) {
+		return value
 	}
-	if e.GetSubject() != nil {
-		ev.Subject = *e.GetSubject()
+	return ""
+}
+
+type calendarWireEvent struct {
+	ID                    string                `json:"id"`
+	Subject               string                `json:"subject"`
+	Start                 *calendarWireDateTime `json:"start"`
+	End                   *calendarWireDateTime `json:"end"`
+	OriginalStartTimeZone string                `json:"originalStartTimeZone"`
+	OriginalEndTimeZone   string                `json:"originalEndTimeZone"`
+	Location              struct {
+		DisplayName string `json:"displayName"`
+	} `json:"location"`
+	Organizer struct {
+		EmailAddress struct {
+			Address string `json:"address"`
+		} `json:"emailAddress"`
+	} `json:"organizer"`
+	Attendees        []calendarWireAttendee `json:"attendees"`
+	IsAllDay         bool                   `json:"isAllDay"`
+	IsOnlineMeeting  bool                   `json:"isOnlineMeeting"`
+	OnlineMeetingURL string                 `json:"onlineMeetingUrl"`
+	ShowAs           string                 `json:"showAs"`
+	BodyPreview      string                 `json:"bodyPreview"`
+	Body             struct {
+		ContentType string `json:"contentType"`
+		Content     string `json:"content"`
+	} `json:"body"`
+	ICalUID                    string                      `json:"iCalUId"`
+	ChangeKey                  string                      `json:"changeKey"`
+	CreatedDateTime            string                      `json:"createdDateTime"`
+	LastModifiedDateTime       string                      `json:"lastModifiedDateTime"`
+	Type                       string                      `json:"type"`
+	SeriesMasterID             string                      `json:"seriesMasterId"`
+	OriginalStart              string                      `json:"originalStart"`
+	IsCancelled                bool                        `json:"isCancelled"`
+	IsReminderOn               *bool                       `json:"isReminderOn"`
+	ReminderMinutesBeforeStart *int32                      `json:"reminderMinutesBeforeStart"`
+	TransactionID              string                      `json:"transactionId"`
+	ResponseStatus             *calendarWireResponseStatus `json:"responseStatus"`
+	Recurrence                 *calendarWireRecurrence     `json:"recurrence"`
+}
+
+type calendarWireDateTime struct {
+	DateTime *string `json:"dateTime"`
+	TimeZone string  `json:"timeZone"`
+}
+
+type calendarWireAttendee struct {
+	EmailAddress *struct {
+		Name    string  `json:"name"`
+		Address *string `json:"address"`
+	} `json:"emailAddress"`
+	Type   string                      `json:"type"`
+	Status *calendarWireResponseStatus `json:"status"`
+}
+
+type calendarWireResponseStatus struct {
+	Response string `json:"response"`
+	Time     string `json:"time"`
+}
+
+// calendarWireRecurrence is a patternedRecurrence, both as Graph returns it
+// and as mog sends it.
+type calendarWireRecurrence struct {
+	Pattern *calendarWirePattern `json:"pattern,omitempty"`
+	Range   *calendarWireRange   `json:"range,omitempty"`
+}
+
+type calendarWirePattern struct {
+	Type       string   `json:"type,omitempty"`
+	Interval   *int32   `json:"interval,omitempty"`
+	DaysOfWeek []string `json:"daysOfWeek,omitempty"`
+	DayOfMonth *int32   `json:"dayOfMonth,omitempty"`
+	Month      *int32   `json:"month,omitempty"`
+	Index      string   `json:"index,omitempty"`
+}
+
+type calendarWireRange struct {
+	Type                string `json:"type,omitempty"`
+	StartDate           string `json:"startDate,omitempty"`
+	EndDate             string `json:"endDate,omitempty"`
+	NumberOfOccurrences *int32 `json:"numberOfOccurrences,omitempty"`
+}
+
+// calendarEventInput is the body of an event create or update. Nil fields are
+// left out, so an update patches only what it sets.
+type calendarEventInput struct {
+	ODataType                  string                  `json:"@odata.type"`
+	Subject                    *string                 `json:"subject,omitempty"`
+	Body                       *wireItemBody           `json:"body,omitempty"`
+	Start                      *wireDateTimeTimeZone   `json:"start,omitempty"`
+	End                        *wireDateTimeTimeZone   `json:"end,omitempty"`
+	Location                   *calendarLocationInput  `json:"location,omitempty"`
+	Attendees                  []calendarAttendeeInput `json:"attendees,omitempty"`
+	IsAllDay                   *bool                   `json:"isAllDay,omitempty"`
+	IsOnlineMeeting            *bool                   `json:"isOnlineMeeting,omitempty"`
+	IsReminderOn               *bool                   `json:"isReminderOn,omitempty"`
+	ReminderMinutesBeforeStart *int32                  `json:"reminderMinutesBeforeStart,omitempty"`
+	Recurrence                 *calendarWireRecurrence `json:"recurrence,omitempty"`
+	TransactionID              string                  `json:"transactionId,omitempty"`
+}
+
+type calendarLocationInput struct {
+	DisplayName string `json:"displayName"`
+}
+
+type calendarAttendeeInput struct {
+	ODataType    string           `json:"@odata.type"`
+	EmailAddress wireEmailAddress `json:"emailAddress"`
+	Type         string           `json:"type"`
+}
+
+func newCalendarAttendee(odataType, email string) calendarAttendeeInput {
+	return calendarAttendeeInput{ODataType: odataType, EmailAddress: wireEmailAddress{Address: email}, Type: "required"}
+}
+
+func calendarEventFromWire(e *calendarWireEvent) CalendarEvent {
+	ev := CalendarEvent{
+		ID:                    e.ID,
+		Subject:               e.Subject,
+		OriginalStartTimeZone: e.OriginalStartTimeZone,
+		OriginalEndTimeZone:   e.OriginalEndTimeZone,
+		Location:              e.Location.DisplayName,
+		Organizer:             e.Organizer.EmailAddress.Address,
+		IsAllDay:              e.IsAllDay,
+		IsOnline:              e.IsOnlineMeeting,
+		OnlineURL:             e.OnlineMeetingURL,
+		Status:                calendarEnum(e.ShowAs, calendarFreeBusyStatuses...),
+		BodyPreview:           e.BodyPreview,
+		Body:                  e.Body.Content,
+		BodyType:              calendarEnum(e.Body.ContentType, calendarBodyTypes...),
+		ICalUID:               e.ICalUID,
+		ChangeKey:             e.ChangeKey,
+		CreatedAt:             calendarTimestamp(e.CreatedDateTime),
+		ModifiedAt:            calendarTimestamp(e.LastModifiedDateTime),
+		EventType:             calendarEnum(e.Type, calendarEventTypes...),
+		SeriesMasterID:        e.SeriesMasterID,
+		OriginalStart:         calendarTimestamp(e.OriginalStart),
+		IsCancelled:           e.IsCancelled,
+		IsReminderOn:          e.IsReminderOn,
+		ReminderMinutes:       e.ReminderMinutesBeforeStart,
+		TransactionID:         e.TransactionID,
 	}
-	if e.GetStart() != nil && e.GetStart().GetDateTime() != nil {
-		ev.Start = normalizeGraphUTC(*e.GetStart().GetDateTime())
-		ev.StartTimeZone = derefStr(e.GetStart().GetTimeZone())
+	if e.Start != nil && e.Start.DateTime != nil {
+		ev.Start = normalizeGraphUTC(*e.Start.DateTime)
+		ev.StartTimeZone = e.Start.TimeZone
 	}
-	if e.GetEnd() != nil && e.GetEnd().GetDateTime() != nil {
-		ev.End = normalizeGraphUTC(*e.GetEnd().GetDateTime())
-		ev.EndTimeZone = derefStr(e.GetEnd().GetTimeZone())
+	if e.End != nil && e.End.DateTime != nil {
+		ev.End = normalizeGraphUTC(*e.End.DateTime)
+		ev.EndTimeZone = e.End.TimeZone
 	}
-	if e.GetLocation() != nil && e.GetLocation().GetDisplayName() != nil {
-		ev.Location = *e.GetLocation().GetDisplayName()
-	}
-	if e.GetOrganizer() != nil && e.GetOrganizer().GetEmailAddress() != nil && e.GetOrganizer().GetEmailAddress().GetAddress() != nil {
-		ev.Organizer = *e.GetOrganizer().GetEmailAddress().GetAddress()
-	}
-	if e.GetAttendees() != nil {
-		for _, a := range e.GetAttendees() {
-			if a.GetEmailAddress() != nil && a.GetEmailAddress().GetAddress() != nil {
-				ev.Attendees = append(ev.Attendees, *a.GetEmailAddress().GetAddress())
+	for _, a := range e.Attendees {
+		d := AttendeeDetails{Type: calendarEnum(a.Type, calendarAttendeeTypes...)}
+		if a.EmailAddress != nil {
+			if a.EmailAddress.Address != nil {
+				ev.Attendees = append(ev.Attendees, *a.EmailAddress.Address)
+				d.Address = *a.EmailAddress.Address
 			}
-			d := AttendeeDetails{}
-			if a.GetEmailAddress() != nil {
-				d.Name = derefStr(a.GetEmailAddress().GetName())
-				d.Address = derefStr(a.GetEmailAddress().GetAddress())
-			}
-			if a.GetTypeEscaped() != nil {
-				d.Type = a.GetTypeEscaped().String()
-			}
-			if a.GetStatus() != nil {
-				if a.GetStatus().GetResponse() != nil {
-					d.Response = a.GetStatus().GetResponse().String()
-				}
-				if a.GetStatus().GetTime() != nil {
-					d.ResponseTime = a.GetStatus().GetTime().Format(time.RFC3339)
-				}
-			}
-			ev.AttendeeDetails = append(ev.AttendeeDetails, d)
+			d.Name = a.EmailAddress.Name
+		}
+		if a.Status != nil {
+			d.Response = calendarEnum(a.Status.Response, calendarResponseTypes...)
+			d.ResponseTime = calendarTimestamp(a.Status.Time)
+		}
+		ev.AttendeeDetails = append(ev.AttendeeDetails, d)
+	}
+	if s := e.ResponseStatus; s != nil {
+		ev.ResponseStatus = &EventResponseStatus{
+			Response: calendarEnum(s.Response, calendarResponseTypes...),
+			Time:     calendarTimestamp(s.Time),
 		}
 	}
-	if s := e.GetResponseStatus(); s != nil {
-		ev.ResponseStatus = &EventResponseStatus{}
-		if s.GetResponse() != nil {
-			ev.ResponseStatus.Response = s.GetResponse().String()
-		}
-		if s.GetTime() != nil {
-			ev.ResponseStatus.Time = s.GetTime().Format(time.RFC3339)
-		}
-	}
-	if e.GetIsAllDay() != nil {
-		ev.IsAllDay = *e.GetIsAllDay()
-	}
-	if e.GetIsOnlineMeeting() != nil {
-		ev.IsOnline = *e.GetIsOnlineMeeting()
-	}
-	if e.GetOnlineMeetingUrl() != nil {
-		ev.OnlineURL = *e.GetOnlineMeetingUrl()
-	}
-	if e.GetShowAs() != nil {
-		ev.Status = e.GetShowAs().String()
-	}
-	if e.GetBodyPreview() != nil {
-		ev.BodyPreview = *e.GetBodyPreview()
-	}
-	if e.GetBody() != nil {
-		if e.GetBody().GetContent() != nil {
-			ev.Body = *e.GetBody().GetContent()
-		}
-		if e.GetBody().GetContentType() != nil {
-			ev.BodyType = e.GetBody().GetContentType().String()
-		}
-	}
-	if e.GetICalUId() != nil {
-		ev.ICalUID = *e.GetICalUId()
-	}
-	if e.GetChangeKey() != nil {
-		ev.ChangeKey = *e.GetChangeKey()
-	}
-	if e.GetCreatedDateTime() != nil {
-		ev.CreatedAt = e.GetCreatedDateTime().Format(time.RFC3339)
-	}
-	if e.GetLastModifiedDateTime() != nil {
-		ev.ModifiedAt = e.GetLastModifiedDateTime().Format(time.RFC3339)
-	}
-	if e.GetTypeEscaped() != nil {
-		ev.EventType = e.GetTypeEscaped().String()
-	}
-	if e.GetSeriesMasterId() != nil {
-		ev.SeriesMasterID = *e.GetSeriesMasterId()
-	}
-	if e.GetOriginalStart() != nil {
-		ev.OriginalStart = e.GetOriginalStart().Format(time.RFC3339)
-	}
-	if e.GetIsCancelled() != nil {
-		ev.IsCancelled = *e.GetIsCancelled()
-	}
-	if e.GetIsReminderOn() != nil {
-		v := *e.GetIsReminderOn()
-		ev.IsReminderOn = &v
-	}
-	if e.GetReminderMinutesBeforeStart() != nil {
-		v := *e.GetReminderMinutesBeforeStart()
-		ev.ReminderMinutes = &v
-	}
-	if e.GetTransactionId() != nil {
-		ev.TransactionID = *e.GetTransactionId()
-	}
-	if e.GetRecurrence() != nil {
-		ev.Recurrence = formatRecurrence(e.GetRecurrence())
-		ev.RecurrenceDetails = convertRecurrenceDetails(e.GetRecurrence())
+	if e.Recurrence != nil {
+		ev.Recurrence = calendarFormatRecurrence(e.Recurrence)
+		ev.RecurrenceDetails = calendarRecurrenceDetails(e.Recurrence)
 	}
 	return ev
 }
 
-func convertRecurrenceDetails(r models.PatternedRecurrenceable) *RecurrenceDetails {
-	d := &RecurrenceDetails{}
-	if p := r.GetPattern(); p != nil {
-		if p.GetTypeEscaped() != nil {
-			d.PatternType = p.GetTypeEscaped().String()
-		}
-		if p.GetInterval() != nil {
-			d.Interval = *p.GetInterval()
-		}
-		for _, day := range p.GetDaysOfWeek() {
-			d.DaysOfWeek = append(d.DaysOfWeek, day.String())
-		}
-		if p.GetDayOfMonth() != nil {
-			d.DayOfMonth = *p.GetDayOfMonth()
-		}
-		if p.GetMonth() != nil {
-			d.Month = *p.GetMonth()
-		}
-		if p.GetIndex() != nil {
-			d.Index = p.GetIndex().String()
-		}
+// calendarTimestamp reformats a Graph timestamp as RFC 3339, as the SDK did:
+// a value without a zone is read in the local zone, and one that does not
+// parse is dropped.
+func calendarTimestamp(value string) string {
+	if value == "" {
+		return ""
 	}
-	if rr := r.GetRangeEscaped(); rr != nil {
-		if rr.GetTypeEscaped() != nil {
-			d.RangeType = rr.GetTypeEscaped().String()
+	if len(value) == len("2006-01-02T15:04:05") {
+		value += time.Now().Format("-07:00")
+	}
+	t, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
+func calendarDate(value string) string {
+	t, err := time.Parse("2006-01-02", value)
+	if err != nil {
+		return ""
+	}
+	return t.Format("2006-01-02")
+}
+
+// calendarDay returns a known day of the week, reading anything else as
+// Sunday as the SDK did.
+func calendarDay(day string) string {
+	if day = calendarEnum(day, calendarDaysOfWeek...); day == "" {
+		return "sunday"
+	}
+	return day
+}
+
+func calendarRecurrenceDetails(r *calendarWireRecurrence) *RecurrenceDetails {
+	d := &RecurrenceDetails{}
+	if p := r.Pattern; p != nil {
+		d.PatternType = calendarEnum(p.Type, calendarPatternTypes...)
+		if p.Interval != nil {
+			d.Interval = *p.Interval
 		}
-		if rr.GetStartDate() != nil {
-			d.StartDate = rr.GetStartDate().String()
+		for _, day := range p.DaysOfWeek {
+			d.DaysOfWeek = append(d.DaysOfWeek, calendarDay(day))
 		}
-		if rr.GetEndDate() != nil {
-			d.EndDate = rr.GetEndDate().String()
+		if p.DayOfMonth != nil {
+			d.DayOfMonth = *p.DayOfMonth
 		}
-		if rr.GetNumberOfOccurrences() != nil {
-			d.NumberOfOccurrences = *rr.GetNumberOfOccurrences()
+		if p.Month != nil {
+			d.Month = *p.Month
+		}
+		d.Index = calendarEnum(p.Index, calendarWeekIndexes...)
+	}
+	if rr := r.Range; rr != nil {
+		d.RangeType = calendarEnum(rr.Type, calendarRangeTypes...)
+		d.StartDate = calendarDate(rr.StartDate)
+		d.EndDate = calendarDate(rr.EndDate)
+		if rr.NumberOfOccurrences != nil {
+			d.NumberOfOccurrences = *rr.NumberOfOccurrences
 		}
 	}
 	return d
 }
 
-// buildRecurrence creates a PatternedRecurrence from a simple recurrence string.
-func buildRecurrence(recurrence string, start time.Time) (models.PatternedRecurrenceable, error) {
-	rec := models.NewPatternedRecurrence()
-	pattern := models.NewRecurrencePattern()
+// calendarRecurrenceInput builds a never-ending recurrence from a simple
+// recurrence name, anchored on start.
+func calendarRecurrenceInput(recurrence string, start time.Time) (*calendarWireRecurrence, error) {
 	interval := int32(1)
-	pattern.SetInterval(&interval)
+	pattern := &calendarWirePattern{Interval: &interval}
 
 	switch recurrence {
 	case "daily":
-		patType := models.DAILY_RECURRENCEPATTERNTYPE
-		pattern.SetTypeEscaped(&patType)
+		pattern.Type = "daily"
 	case "weekdays":
-		patType := models.WEEKLY_RECURRENCEPATTERNTYPE
-		pattern.SetTypeEscaped(&patType)
-		pattern.SetDaysOfWeek([]models.DayOfWeek{
-			models.MONDAY_DAYOFWEEK, models.TUESDAY_DAYOFWEEK,
-			models.WEDNESDAY_DAYOFWEEK, models.THURSDAY_DAYOFWEEK,
-			models.FRIDAY_DAYOFWEEK,
-		})
+		pattern.Type = "weekly"
+		pattern.DaysOfWeek = []string{"monday", "tuesday", "wednesday", "thursday", "friday"}
 	case "weekly":
-		patType := models.WEEKLY_RECURRENCEPATTERNTYPE
-		pattern.SetTypeEscaped(&patType)
-		dow := dayOfWeekFromTime(start)
-		pattern.SetDaysOfWeek([]models.DayOfWeek{dow})
+		pattern.Type = "weekly"
+		pattern.DaysOfWeek = []string{strings.ToLower(start.Weekday().String())}
 	case "monthly":
-		patType := models.ABSOLUTEMONTHLY_RECURRENCEPATTERNTYPE
-		pattern.SetTypeEscaped(&patType)
+		pattern.Type = "absoluteMonthly"
 		day := int32(start.Day())
-		pattern.SetDayOfMonth(&day)
+		pattern.DayOfMonth = &day
 	case "yearly":
-		patType := models.ABSOLUTEYEARLY_RECURRENCEPATTERNTYPE
-		pattern.SetTypeEscaped(&patType)
+		pattern.Type = "absoluteYearly"
 		day := int32(start.Day())
-		pattern.SetDayOfMonth(&day)
+		pattern.DayOfMonth = &day
 		month := int32(start.Month())
-		pattern.SetMonth(&month)
+		pattern.Month = &month
 	default:
 		return nil, fmt.Errorf("invalid recurrence %q: use daily, weekdays, weekly, monthly, or yearly", recurrence)
 	}
 
-	rec.SetPattern(pattern)
-
-	// Set range: no end date (recur forever)
-	recRange := models.NewRecurrenceRange()
-	rangeType := models.NOEND_RECURRENCERANGETYPE
-	recRange.SetTypeEscaped(&rangeType)
-	startDate := serialization.NewDateOnly(start)
-	recRange.SetStartDate(startDate)
-	rec.SetRangeEscaped(recRange)
-
-	return rec, nil
+	return &calendarWireRecurrence{
+		Pattern: pattern,
+		Range:   &calendarWireRange{Type: "noEnd", StartDate: start.Format("2006-01-02")},
+	}, nil
 }
 
-func dayOfWeekFromTime(t time.Time) models.DayOfWeek {
-	switch t.Weekday() {
-	case time.Sunday:
-		return models.SUNDAY_DAYOFWEEK
-	case time.Monday:
-		return models.MONDAY_DAYOFWEEK
-	case time.Tuesday:
-		return models.TUESDAY_DAYOFWEEK
-	case time.Wednesday:
-		return models.WEDNESDAY_DAYOFWEEK
-	case time.Thursday:
-		return models.THURSDAY_DAYOFWEEK
-	case time.Friday:
-		return models.FRIDAY_DAYOFWEEK
-	case time.Saturday:
-		return models.SATURDAY_DAYOFWEEK
-	default:
-		// time.Weekday is only Sunday..Saturday; keep default for the compiler.
-		return models.SATURDAY_DAYOFWEEK
-	}
-}
-
-// formatRecurrence converts a recurrence pattern to a human-readable string.
-func formatRecurrence(r models.PatternedRecurrenceable) string {
-	if r.GetPattern() == nil {
-		return ""
-	}
-	p := r.GetPattern()
-	if p.GetTypeEscaped() == nil {
+// calendarFormatRecurrence converts a recurrence pattern to a human-readable string.
+func calendarFormatRecurrence(r *calendarWireRecurrence) string {
+	p := r.Pattern
+	if p == nil {
 		return ""
 	}
 
 	interval := int32(1)
-	if p.GetInterval() != nil {
-		interval = *p.GetInterval()
+	if p.Interval != nil {
+		interval = *p.Interval
+	}
+	day := int32(1)
+	if p.DayOfMonth != nil {
+		day = *p.DayOfMonth
 	}
 
-	switch *p.GetTypeEscaped() {
-	case models.DAILY_RECURRENCEPATTERNTYPE:
+	switch calendarEnum(p.Type, calendarPatternTypes...) {
+	case "":
+		return ""
+	case "daily":
 		if interval == 1 {
 			return "Daily"
 		}
 		return fmt.Sprintf("Every %d days", interval)
-	case models.WEEKLY_RECURRENCEPATTERNTYPE:
-		days := formatDaysOfWeek(p.GetDaysOfWeek())
+	case "weekly":
+		days := calendarFormatDays(p.DaysOfWeek)
 		if interval == 1 {
 			return fmt.Sprintf("Weekly on %s", days)
 		}
 		return fmt.Sprintf("Every %d weeks on %s", interval, days)
-	case models.ABSOLUTEMONTHLY_RECURRENCEPATTERNTYPE:
-		day := int32(1)
-		if p.GetDayOfMonth() != nil {
-			day = *p.GetDayOfMonth()
-		}
+	case "absoluteMonthly":
 		if interval == 1 {
 			return fmt.Sprintf("Monthly on day %d", day)
 		}
 		return fmt.Sprintf("Every %d months on day %d", interval, day)
-	case models.RELATIVEMONTHLY_RECURRENCEPATTERNTYPE:
-		days := formatDaysOfWeek(p.GetDaysOfWeek())
+	case "relativeMonthly":
+		days := calendarFormatDays(p.DaysOfWeek)
 		if interval == 1 {
 			return fmt.Sprintf("Monthly on %s", days)
 		}
 		return fmt.Sprintf("Every %d months on %s", interval, days)
-	case models.ABSOLUTEYEARLY_RECURRENCEPATTERNTYPE:
-		day := int32(1)
-		if p.GetDayOfMonth() != nil {
-			day = *p.GetDayOfMonth()
-		}
+	case "absoluteYearly":
 		if interval == 1 {
 			return fmt.Sprintf("Yearly on day %d", day)
 		}
 		return fmt.Sprintf("Every %d years on day %d", interval, day)
-	case models.RELATIVEYEARLY_RECURRENCEPATTERNTYPE:
-		days := formatDaysOfWeek(p.GetDaysOfWeek())
+	case "relativeYearly":
+		days := calendarFormatDays(p.DaysOfWeek)
 		if interval == 1 {
 			return fmt.Sprintf("Yearly on %s", days)
 		}
@@ -937,13 +966,10 @@ func formatRecurrence(r models.PatternedRecurrenceable) string {
 	}
 }
 
-func formatDaysOfWeek(days []models.DayOfWeek) string {
-	if len(days) == 0 {
-		return ""
-	}
+func calendarFormatDays(days []string) string {
 	names := make([]string, 0, len(days))
 	for _, d := range days {
-		names = append(names, dayNameTitle.String(d.String()))
+		names = append(names, dayNameTitle.String(calendarDay(d)))
 	}
 	return strings.Join(names, ", ")
 }
@@ -978,83 +1004,104 @@ func (c *Client) FindMeetingTimes(ctx context.Context, attendees []string, start
 		}
 	}
 
-	body := users.NewItemFindMeetingTimesPostRequestBody()
-
-	// Set attendees
-	attList := make([]models.AttendeeBaseable, 0, len(attendees))
-	for _, email := range attendees {
-		att := models.NewAttendeeBase()
-		addr := models.NewEmailAddress()
-		e := email
-		addr.SetAddress(&e)
-		att.SetEmailAddress(addr)
-		required := models.REQUIRED_ATTENDEETYPE
-		att.SetTypeEscaped(&required)
-		attList = append(attList, att)
+	type timeSlot struct {
+		Start wireDateTimeTimeZone `json:"start"`
+		End   wireDateTimeTimeZone `json:"end"`
 	}
-	body.SetAttendees(attList)
+	var body struct {
+		Attendees      []calendarAttendeeInput `json:"attendees"`
+		TimeConstraint struct {
+			TimeSlots []timeSlot `json:"timeSlots"`
+		} `json:"timeConstraint"`
+		MeetingDuration string `json:"meetingDuration"`
+	}
+	body.Attendees = make([]calendarAttendeeInput, 0, len(attendees))
+	for _, email := range attendees {
+		body.Attendees = append(body.Attendees, newCalendarAttendee("#microsoft.graph.attendeeBase", email))
+	}
+	body.TimeConstraint.TimeSlots = []timeSlot{{
+		Start: wireDateTimeTimeZone{DateTime: start.UTC().Format("2006-01-02T15:04:05"), TimeZone: graphTimeZoneUTC},
+		End:   wireDateTimeTimeZone{DateTime: end.UTC().Format("2006-01-02T15:04:05"), TimeZone: graphTimeZoneUTC},
+	}}
+	body.MeetingDuration = calendarMinutesDuration(int(durationMinutes))
 
-	// Set time constraint
-	tc := models.NewTimeConstraint()
-	slot := models.NewTimeSlot()
-	startDt := models.NewDateTimeTimeZone()
-	startStr := start.UTC().Format("2006-01-02T15:04:05")
-	utc := graphTimeZoneUTC
-	startDt.SetDateTime(&startStr)
-	startDt.SetTimeZone(&utc)
-	slot.SetStart(startDt)
-
-	endDt := models.NewDateTimeTimeZone()
-	endStr := end.UTC().Format("2006-01-02T15:04:05")
-	endDt.SetDateTime(&endStr)
-	endDt.SetTimeZone(&utc)
-	slot.SetEnd(endDt)
-
-	tc.SetTimeSlots([]models.TimeSlotable{slot})
-	body.SetTimeConstraint(tc)
-
-	// Set duration
-	duration := serialization.NewDuration(0, 0, 0, 0, int(durationMinutes), 0, 0)
-	body.SetMeetingDuration(duration)
-
-	resp, err := c.inner.Me().FindMeetingTimes().Post(ctx, body, nil)
-	if err != nil {
+	var resp *struct {
+		EmptySuggestionsReason string `json:"emptySuggestionsReason"`
+		MeetingTimeSuggestions []struct {
+			Confidence            float64 `json:"confidence"`
+			OrganizerAvailability string  `json:"organizerAvailability"`
+			MeetingTimeSlot       struct {
+				Start wireDateTimeTimeZone `json:"start"`
+				End   wireDateTimeTimeZone `json:"end"`
+			} `json:"meetingTimeSlot"`
+			AttendeeAvailability []struct {
+				Attendee struct {
+					EmailAddress wireEmailAddress `json:"emailAddress"`
+				} `json:"attendee"`
+				Availability string `json:"availability"`
+			} `json:"attendeeAvailability"`
+		} `json:"meetingTimeSuggestions"`
+	}
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: userPath("", "findMeetingTimes"), body: body}, &resp); err != nil {
 		return nil, enterpriseError("finding meeting times", err)
+	}
+	if resp == nil {
+		return nil, fmt.Errorf("finding meeting times: %w", errNilResponse)
 	}
 
 	// Check if the API returned a reason for no suggestions
-	if resp.GetEmptySuggestionsReason() != nil && *resp.GetEmptySuggestionsReason() != "" {
-		return nil, fmt.Errorf("no meeting times available: %s", *resp.GetEmptySuggestionsReason())
+	if resp.EmptySuggestionsReason != "" {
+		return nil, fmt.Errorf("no meeting times available: %s", resp.EmptySuggestionsReason)
 	}
 
-	suggestions := make([]MeetingTimeSuggestion, 0, len(resp.GetMeetingTimeSuggestions()))
-	for _, s := range resp.GetMeetingTimeSuggestions() {
-		suggestion := MeetingTimeSuggestion{}
-		if s.GetConfidence() != nil {
-			suggestion.Confidence = *s.GetConfidence()
+	suggestions := make([]MeetingTimeSuggestion, 0, len(resp.MeetingTimeSuggestions))
+	for _, s := range resp.MeetingTimeSuggestions {
+		suggestion := MeetingTimeSuggestion{
+			Start:                 normalizeGraphUTC(s.MeetingTimeSlot.Start.DateTime),
+			End:                   normalizeGraphUTC(s.MeetingTimeSlot.End.DateTime),
+			Confidence:            s.Confidence,
+			OrganizerAvailability: calendarEnum(s.OrganizerAvailability, calendarFreeBusyStatuses...),
 		}
-		if s.GetOrganizerAvailability() != nil {
-			suggestion.OrganizerAvailability = s.GetOrganizerAvailability().String()
-		}
-		if ts := s.GetMeetingTimeSlot(); ts != nil {
-			if ts.GetStart() != nil && ts.GetStart().GetDateTime() != nil {
-				suggestion.Start = normalizeGraphUTC(*ts.GetStart().GetDateTime())
-			}
-			if ts.GetEnd() != nil && ts.GetEnd().GetDateTime() != nil {
-				suggestion.End = normalizeGraphUTC(*ts.GetEnd().GetDateTime())
-			}
-		}
-		for _, a := range s.GetAttendeeAvailability() {
-			ai := AttendeeAvailabilityInfo{}
-			if a.GetAvailability() != nil {
-				ai.Availability = a.GetAvailability().String()
-			}
-			if a.GetAttendee() != nil && a.GetAttendee().GetEmailAddress() != nil && a.GetAttendee().GetEmailAddress().GetAddress() != nil {
-				ai.Email = *a.GetAttendee().GetEmailAddress().GetAddress()
-			}
-			suggestion.AttendeeAvailabilities = append(suggestion.AttendeeAvailabilities, ai)
+		for _, a := range s.AttendeeAvailability {
+			suggestion.AttendeeAvailabilities = append(suggestion.AttendeeAvailabilities, AttendeeAvailabilityInfo{
+				Email:        a.Attendee.EmailAddress.Address,
+				Availability: calendarEnum(a.Availability, calendarFreeBusyStatuses...),
+			})
 		}
 		suggestions = append(suggestions, suggestion)
 	}
 	return suggestions, nil
+}
+
+// calendarMinutesDuration formats minutes as an ISO 8601 duration the way the
+// SDK's ISODuration did, carrying minutes into hours, days and weeks.
+func calendarMinutesDuration(minutes int) string {
+	var hours, days, weeks int
+	if minutes >= 60 {
+		hours, minutes = minutes/60, minutes%60
+	}
+	if hours >= 24 {
+		days, hours = hours/24, hours%24
+	}
+	if days >= 7 {
+		weeks, days = days/7, days%7
+	}
+	var b strings.Builder
+	b.WriteString("P")
+	if weeks > 0 {
+		fmt.Fprintf(&b, "%dW", weeks)
+	}
+	if days > 0 {
+		fmt.Fprintf(&b, "%dD", days)
+	}
+	if hours != 0 || minutes != 0 {
+		b.WriteString("T")
+		if hours > 0 {
+			fmt.Fprintf(&b, "%dH", hours)
+		}
+		if minutes > 0 {
+			fmt.Fprintf(&b, "%dM", minutes)
+		}
+	}
+	return b.String()
 }
