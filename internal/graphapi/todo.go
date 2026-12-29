@@ -1,12 +1,17 @@
 package graphapi
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 func parseDate(s string) (time.Time, error) {
@@ -68,29 +73,188 @@ type TodoLinkedResource struct {
 	WebURL          string `json:"webUrl" untrusted:"true"`
 }
 
+// todoTime decodes a Graph Edm.DateTimeOffset as the SDK did: RFC 3339, with
+// the local offset assumed when the value carries none.
+type todoTime struct {
+	time.Time
+}
+
+func (t *todoTime) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	var s string
+	if err := json.Unmarshal(data, &s); err != nil {
+		return err
+	}
+	if len(s) == 19 {
+		s += time.Now().Format("-07:00")
+	}
+	parsed, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return err
+	}
+	t.Time = parsed
+	return nil
+}
+
+func todoFormatCreated(t *todoTime) string {
+	if t == nil {
+		return ""
+	}
+	return t.Format("2006-01-02T15:04:05Z")
+}
+
+func todoNormalizeDateTime(dt *wireDateTimeTimeZone) string {
+	if dt == nil {
+		return ""
+	}
+	return normalizeGraphUTC(dt.DateTime)
+}
+
+func todoUTCDateTime(t time.Time) *wireDateTimeTimeZone {
+	return &wireDateTimeTimeZone{DateTime: t.UTC().Format("2006-01-02T15:04:05"), TimeZone: graphTimeZoneUTC}
+}
+
+type todoWireList struct {
+	ID          string `json:"id"`
+	DisplayName string `json:"displayName"`
+	IsOwner     bool   `json:"isOwner"`
+}
+
+func (l todoWireList) toTodoList() TodoList {
+	return TodoList{ID: l.ID, DisplayName: l.DisplayName, IsOwner: l.IsOwner}
+}
+
+type todoWireTask struct {
+	ID                string                `json:"id"`
+	Title             string                `json:"title"`
+	Status            string                `json:"status"`
+	Importance        string                `json:"importance"`
+	CreatedDateTime   *todoTime             `json:"createdDateTime"`
+	CompletedDateTime *wireDateTimeTimeZone `json:"completedDateTime"`
+	DueDateTime       *wireDateTimeTimeZone `json:"dueDateTime"`
+	Body              *wireItemBody         `json:"body"`
+	StartDateTime     *wireDateTimeTimeZone `json:"startDateTime"`
+	IsReminderOn      bool                  `json:"isReminderOn"`
+	ReminderDateTime  *wireDateTimeTimeZone `json:"reminderDateTime"`
+	Recurrence        *todoWireRecurrence   `json:"recurrence"`
+	Categories        []string              `json:"categories"`
+	HasAttachments    bool                  `json:"hasAttachments"`
+}
+
+// todoTaskWrite is the body of a task create or update; nil fields are left
+// out, so an update changes only what was set.
+type todoTaskWrite struct {
+	Body             *wireItemBody         `json:"body,omitempty"`
+	Categories       *[]string             `json:"categories,omitempty"`
+	DueDateTime      *wireDateTimeTimeZone `json:"dueDateTime,omitempty"`
+	Importance       string                `json:"importance,omitempty"`
+	IsReminderOn     *bool                 `json:"isReminderOn,omitempty"`
+	Recurrence       *todoWireRecurrence   `json:"recurrence,omitempty"`
+	ReminderDateTime *wireDateTimeTimeZone `json:"reminderDateTime,omitempty"`
+	StartDateTime    *wireDateTimeTimeZone `json:"startDateTime,omitempty"`
+	Status           string                `json:"status,omitempty"`
+	Title            *string               `json:"title,omitempty"`
+}
+
+type todoWireRecurrence struct {
+	Pattern *todoWirePattern `json:"pattern,omitempty"`
+	Range   *todoWireRange   `json:"range,omitempty"`
+}
+
+type todoWirePattern struct {
+	DayOfMonth *int32   `json:"dayOfMonth,omitempty"`
+	DaysOfWeek []string `json:"daysOfWeek,omitempty"`
+	Interval   *int32   `json:"interval,omitempty"`
+	Month      *int32   `json:"month,omitempty"`
+	Type       string   `json:"type,omitempty"`
+}
+
+type todoWireRange struct {
+	StartDate string `json:"startDate,omitempty"`
+	Type      string `json:"type,omitempty"`
+}
+
+type todoWireChecklistItem struct {
+	ID              string    `json:"id"`
+	DisplayName     string    `json:"displayName"`
+	IsChecked       bool      `json:"isChecked"`
+	CreatedDateTime *todoTime `json:"createdDateTime"`
+}
+
+type todoChecklistItemWrite struct {
+	DisplayName *string `json:"displayName,omitempty"`
+	IsChecked   *bool   `json:"isChecked,omitempty"`
+}
+
+type todoWireAttachment struct {
+	ODataType    string  `json:"@odata.type"`
+	ID           string  `json:"id"`
+	Name         string  `json:"name"`
+	ContentType  string  `json:"contentType"`
+	Size         int32   `json:"size"`
+	ContentBytes *string `json:"contentBytes"`
+}
+
+func (a todoWireAttachment) toTodoAttachment() TodoAttachment {
+	return TodoAttachment{ID: a.ID, Name: a.Name, ContentType: a.ContentType, Size: a.Size}
+}
+
+const todoFileAttachmentType = "#microsoft.graph.taskFileAttachment"
+
+type todoFileAttachmentWrite struct {
+	ODataType    string  `json:"@odata.type"`
+	ContentType  string  `json:"contentType"`
+	Name         string  `json:"name"`
+	ContentBytes *string `json:"contentBytes,omitempty"`
+}
+
+// todoAttachmentResponseLimit bounds an attachment download: the base64 form
+// of maxAttachmentBytes plus room for the other properties. restClient.do's
+// limit is smaller than that.
+const todoAttachmentResponseLimit = (maxAttachmentBytes+2)/3*4 + 1<<20
+
+type todoWireLinkedResource struct {
+	ID              string `json:"id"`
+	ApplicationName string `json:"applicationName"`
+	DisplayName     string `json:"displayName"`
+	ExternalID      string `json:"externalId"`
+	WebURL          string `json:"webUrl"`
+}
+
+func (r todoWireLinkedResource) toTodoLinkedResource() TodoLinkedResource {
+	return TodoLinkedResource{
+		ID:              r.ID,
+		DisplayName:     r.DisplayName,
+		ApplicationName: r.ApplicationName,
+		ExternalID:      r.ExternalID,
+		WebURL:          r.WebURL,
+	}
+}
+
+func todoListsPath(target string, segments ...string) string {
+	return userPath(target, append([]string{"todo", "lists"}, segments...)...)
+}
+
+func todoTaskPath(target, listID, taskID string, segments ...string) string {
+	return todoListsPath(target, append([]string{listID, "tasks", taskID}, segments...)...)
+}
+
 // ListTodoLists returns all task lists in the target mailbox, or in the signed-in
 // user's own mailbox when target is empty.
 func (c *Client) ListTodoLists(ctx context.Context, target string) ([]TodoList, error) {
-	resp, err := c.targetUser(target).Todo().Lists().Get(ctx, nil)
-	if err != nil {
+	var resp *collectionPage[todoWireList]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: todoListsPath(target)}, &resp); err != nil {
 		return nil, mailboxError("listing todo lists", target, todoGrantHint, err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing todo lists: %w", errNilResponse)
 	}
 
-	result := make([]TodoList, 0, len(resp.GetValue()))
-	for _, l := range resp.GetValue() {
-		tl := TodoList{
-			DisplayName: derefStr(l.GetDisplayName()),
-		}
-		if l.GetId() != nil {
-			tl.ID = *l.GetId()
-		}
-		if l.GetIsOwner() != nil {
-			tl.IsOwner = *l.GetIsOwner()
-		}
-		result = append(result, tl)
+	result := make([]TodoList, 0, len(resp.Value))
+	for _, l := range resp.Value {
+		result = append(result, l.toTodoList())
 	}
 	return result, nil
 }
@@ -100,23 +264,19 @@ func (c *Client) CreateTodoList(ctx context.Context, target, displayName string)
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	list := models.NewTodoTaskList()
-	list.SetDisplayName(&displayName)
+	body := struct {
+		DisplayName string `json:"displayName"`
+	}{displayName}
 
-	created, err := c.targetUser(target).Todo().Lists().Post(ctx, list, nil)
-	if err != nil {
+	var created *todoWireList
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: todoListsPath(target), body: body}, &created); err != nil {
 		return nil, mailboxError("creating todo list", target, todoGrantHint, err)
 	}
+	if created == nil {
+		return nil, fmt.Errorf("creating todo list: %w", errNilResponse)
+	}
 
-	result := TodoList{
-		DisplayName: derefStr(created.GetDisplayName()),
-	}
-	if created.GetId() != nil {
-		result.ID = *created.GetId()
-	}
-	if created.GetIsOwner() != nil {
-		result.IsOwner = *created.GetIsOwner()
-	}
+	result := created.toTodoList()
 	return &result, nil
 }
 
@@ -128,8 +288,7 @@ func (c *Client) DeleteTodoList(ctx context.Context, target, listID string) erro
 	if err := validateID(listID, "list ID"); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Delete(ctx, nil)
-	if err != nil {
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: todoListsPath(target, listID)}, nil); err != nil {
 		return mailboxError("deleting todo list", target, todoGrantHint, err)
 	}
 	return nil
@@ -142,9 +301,8 @@ func (c *Client) ListTodoTasks(ctx context.Context, target, listID string, top i
 	}
 	top = clampTop(top)
 
-	queryParams := &users.ItemTodoListsItemTasksRequestBuilderGetQueryParameters{
-		Top: &top,
-	}
+	query := url.Values{}
+	query.Set("$top", strconv.Itoa(int(top)))
 	if status != "" {
 		// SECURITY: whitelist validation is mandatory here — the status value
 		// is interpolated into an OData $filter string. Without this check,
@@ -156,25 +314,21 @@ func (c *Client) ListTodoTasks(ctx context.Context, target, listID string, top i
 		if !validStatuses[status] {
 			return nil, fmt.Errorf("invalid status: %q", status)
 		}
-		filter := fmt.Sprintf("status eq '%s'", status)
-		queryParams.Filter = &filter
+		query.Set("$filter", fmt.Sprintf("status eq '%s'", status))
 	}
 
-	config := &users.ItemTodoListsItemTasksRequestBuilderGetRequestConfiguration{
-		QueryParameters: queryParams,
-	}
-
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().Get(ctx, config)
-	if err != nil {
+	var resp *collectionPage[todoWireTask]
+	req := apiRequest{method: http.MethodGet, path: todoListsPath(target, listID, "tasks"), query: query}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("listing todo tasks", target, todoGrantHint, err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing todo tasks: %w", errNilResponse)
 	}
 
-	result := make([]TodoTask, 0, len(resp.GetValue()))
-	for _, t := range resp.GetValue() {
-		result = append(result, convertTodoTask(t))
+	result := make([]TodoTask, 0, len(resp.Value))
+	for _, t := range resp.Value {
+		result = append(result, todoConvertTask(t))
 	}
 	return result, nil
 }
@@ -188,12 +342,15 @@ func (c *Client) GetTodoTask(ctx context.Context, target, listID, taskID string)
 		return nil, err
 	}
 
-	t, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Get(ctx, nil)
-	if err != nil {
+	var t *todoWireTask
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: todoTaskPath(target, listID, taskID)}, &t); err != nil {
 		return nil, mailboxError("getting todo task", target, todoGrantHint, err)
 	}
+	if t == nil {
+		return nil, fmt.Errorf("getting todo task: %w", errNilResponse)
+	}
 
-	task := convertTodoTask(t)
+	task := todoConvertTask(*t)
 	return &task, nil
 }
 
@@ -206,8 +363,7 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		return nil, err
 	}
 
-	task := models.NewTodoTask()
-	task.SetTitle(&title)
+	task := todoTaskWrite{Title: &title}
 
 	if dueDate != "" {
 		// Validate date format before sending to API
@@ -215,35 +371,18 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		if err != nil {
 			return nil, fmt.Errorf("invalid due date %q: use ISO 8601 format (e.g. 2025-06-15 or 2025-06-15T09:00:00Z): %w", dueDate, err)
 		}
-		canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-		dt := models.NewDateTimeTimeZone()
-		dt.SetDateTime(&canonical)
-		tz := graphTimeZoneUTC
-		dt.SetTimeZone(&tz)
-		task.SetDueDateTime(dt)
+		task.DueDateTime = todoUTCDateTime(parsed)
 	}
 
 	if importance != "" {
-		var imp models.Importance
-		switch importance {
-		case "low":
-			imp = models.LOW_IMPORTANCE
-		case "normal":
-			imp = models.NORMAL_IMPORTANCE
-		case "high":
-			imp = models.HIGH_IMPORTANCE
-		default:
+		if !todoValidImportance(importance) {
 			return nil, fmt.Errorf("invalid importance: %q (must be low, normal, or high)", importance)
 		}
-		task.SetImportance(&imp)
+		task.Importance = importance
 	}
 
 	if body != "" {
-		b := models.NewItemBody()
-		b.SetContent(&body)
-		ct := models.TEXT_BODYTYPE
-		b.SetContentType(&ct)
-		task.SetBody(b)
+		task.Body = &wireItemBody{ContentType: "text", Content: body}
 	}
 
 	if startDate != "" {
@@ -251,12 +390,7 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		if err != nil {
 			return nil, fmt.Errorf("invalid start date %q: use ISO 8601 format (e.g. 2025-06-15 or 2025-06-15T09:00:00Z): %w", startDate, err)
 		}
-		canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-		dt := models.NewDateTimeTimeZone()
-		dt.SetDateTime(&canonical)
-		tz := graphTimeZoneUTC
-		dt.SetTimeZone(&tz)
-		task.SetStartDateTime(dt)
+		task.StartDateTime = todoUTCDateTime(parsed)
 	}
 
 	if reminderDate != "" {
@@ -264,14 +398,9 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		if err != nil {
 			return nil, fmt.Errorf("invalid reminder date %q: use ISO 8601 format (e.g. 2025-06-15 or 2025-06-15T09:00:00Z): %w", reminderDate, err)
 		}
-		canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-		dt := models.NewDateTimeTimeZone()
-		dt.SetDateTime(&canonical)
-		tz := graphTimeZoneUTC
-		dt.SetTimeZone(&tz)
-		task.SetReminderDateTime(dt)
+		task.ReminderDateTime = todoUTCDateTime(parsed)
 		isOn := true
-		task.SetIsReminderOn(&isOn)
+		task.IsReminderOn = &isOn
 	}
 
 	if recurrence != "" {
@@ -284,23 +413,27 @@ func (c *Client) CreateTodoTask(ctx context.Context, target, listID, title, dueD
 		default:
 			start = time.Now()
 		}
-		rec, err := buildRecurrence(recurrence, start)
+		rec, err := todoBuildRecurrence(recurrence, start)
 		if err != nil {
 			return nil, err
 		}
-		task.SetRecurrence(rec)
+		task.Recurrence = rec
 	}
 
 	if len(categories) > 0 {
-		task.SetCategories(categories)
+		task.Categories = &categories
 	}
 
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().Post(ctx, task, nil)
-	if err != nil {
+	var resp *todoWireTask
+	req := apiRequest{method: http.MethodPost, path: todoListsPath(target, listID, "tasks"), body: task}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("creating todo task", target, todoGrantHint, err)
 	}
+	if resp == nil {
+		return nil, fmt.Errorf("creating todo task: %w", errNilResponse)
+	}
 
-	result := convertTodoTask(resp)
+	result := todoConvertTask(*resp)
 	return &result, nil
 }
 
@@ -316,12 +449,8 @@ func (c *Client) CompleteTodoTask(ctx context.Context, target, listID, taskID st
 		return err
 	}
 
-	task := models.NewTodoTask()
-	status := models.COMPLETED_TASKSTATUS
-	task.SetStatus(&status)
-
-	_, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Patch(ctx, task, nil)
-	if err != nil {
+	req := apiRequest{method: http.MethodPatch, path: todoTaskPath(target, listID, taskID), body: todoTaskWrite{Status: "completed"}}
+	if err := c.rest.do(ctx, req, nil); err != nil {
 		return mailboxError("completing todo task", target, todoGrantHint, err)
 	}
 	return nil
@@ -339,122 +468,80 @@ func (c *Client) UpdateTodoTask(ctx context.Context, target, listID, taskID stri
 		return nil, err
 	}
 
-	task := models.NewTodoTask()
+	task := todoTaskWrite{Title: title}
 
-	if title != nil {
-		task.SetTitle(title)
-	}
-
-	if dueDate != nil {
-		if *dueDate == "" {
-			// Clear due date
-			task.SetDueDateTime(nil)
-		} else {
-			parsed, err := parseDate(*dueDate)
-			if err != nil {
-				return nil, fmt.Errorf("invalid due date %q: use ISO 8601 format (e.g. 2025-06-15): %w", *dueDate, err)
-			}
-			canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-			dt := models.NewDateTimeTimeZone()
-			dt.SetDateTime(&canonical)
-			tz := graphTimeZoneUTC
-			dt.SetTimeZone(&tz)
-			task.SetDueDateTime(dt)
+	// An empty due, start or recurrence value leaves the property out of the
+	// patch, as the SDK did when the property was set to nil.
+	if dueDate != nil && *dueDate != "" {
+		parsed, err := parseDate(*dueDate)
+		if err != nil {
+			return nil, fmt.Errorf("invalid due date %q: use ISO 8601 format (e.g. 2025-06-15): %w", *dueDate, err)
 		}
+		task.DueDateTime = todoUTCDateTime(parsed)
 	}
 
 	if importance != nil {
-		var imp models.Importance
-		switch *importance {
-		case "low":
-			imp = models.LOW_IMPORTANCE
-		case "normal":
-			imp = models.NORMAL_IMPORTANCE
-		case "high":
-			imp = models.HIGH_IMPORTANCE
-		default:
+		if !todoValidImportance(*importance) {
 			return nil, fmt.Errorf("invalid importance: %q (must be low, normal, or high)", *importance)
 		}
-		task.SetImportance(&imp)
+		task.Importance = *importance
 	}
 
 	if body != nil {
-		b := models.NewItemBody()
-		b.SetContent(body)
-		ct := models.TEXT_BODYTYPE
-		b.SetContentType(&ct)
-		task.SetBody(b)
+		task.Body = &wireItemBody{ContentType: "text", Content: *body}
 	}
 
-	if startDate != nil {
-		if *startDate == "" {
-			task.SetStartDateTime(nil)
-		} else {
-			parsed, err := parseDate(*startDate)
-			if err != nil {
-				return nil, fmt.Errorf("invalid start date %q: use ISO 8601 format (e.g. 2025-06-15): %w", *startDate, err)
-			}
-			canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-			dt := models.NewDateTimeTimeZone()
-			dt.SetDateTime(&canonical)
-			tz := graphTimeZoneUTC
-			dt.SetTimeZone(&tz)
-			task.SetStartDateTime(dt)
+	if startDate != nil && *startDate != "" {
+		parsed, err := parseDate(*startDate)
+		if err != nil {
+			return nil, fmt.Errorf("invalid start date %q: use ISO 8601 format (e.g. 2025-06-15): %w", *startDate, err)
 		}
+		task.StartDateTime = todoUTCDateTime(parsed)
 	}
 
 	if reminderDate != nil {
-		if *reminderDate == "" {
-			task.SetReminderDateTime(nil)
-			isOff := false
-			task.SetIsReminderOn(&isOff)
-		} else {
+		isOn := *reminderDate != ""
+		if isOn {
 			parsed, err := parseDate(*reminderDate)
 			if err != nil {
 				return nil, fmt.Errorf("invalid reminder date %q: use ISO 8601 format (e.g. 2025-06-15): %w", *reminderDate, err)
 			}
-			canonical := parsed.UTC().Format("2006-01-02T15:04:05")
-			dt := models.NewDateTimeTimeZone()
-			dt.SetDateTime(&canonical)
-			tz := graphTimeZoneUTC
-			dt.SetTimeZone(&tz)
-			task.SetReminderDateTime(dt)
-			isOn := true
-			task.SetIsReminderOn(&isOn)
+			task.ReminderDateTime = todoUTCDateTime(parsed)
 		}
+		task.IsReminderOn = &isOn
 	}
 
-	if recurrence != nil {
-		if *recurrence == "" {
-			task.SetRecurrence(nil)
-		} else {
-			var start time.Time
-			switch {
-			case startDate != nil && *startDate != "":
-				start, _ = parseDate(*startDate)
-			case dueDate != nil && *dueDate != "":
-				start, _ = parseDate(*dueDate)
-			default:
-				start = time.Now()
-			}
-			rec, err := buildRecurrence(*recurrence, start)
-			if err != nil {
-				return nil, err
-			}
-			task.SetRecurrence(rec)
+	if recurrence != nil && *recurrence != "" {
+		var start time.Time
+		switch {
+		case startDate != nil && *startDate != "":
+			start, _ = parseDate(*startDate)
+		case dueDate != nil && *dueDate != "":
+			start, _ = parseDate(*dueDate)
+		default:
+			start = time.Now()
 		}
+		rec, err := todoBuildRecurrence(*recurrence, start)
+		if err != nil {
+			return nil, err
+		}
+		task.Recurrence = rec
 	}
 
-	if categories != nil {
-		task.SetCategories(*categories)
+	if categories != nil && *categories != nil {
+		task.Categories = categories
 	}
 
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Patch(ctx, task, nil)
-	if err != nil {
+	var resp *todoWireTask
+	req := apiRequest{method: http.MethodPatch, path: todoTaskPath(target, listID, taskID), body: task}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("updating todo task", target, todoGrantHint, err)
 	}
+	if resp == nil {
+		return nil, fmt.Errorf("updating todo task: %w", errNilResponse)
+	}
 
-	result := convertTodoTask(resp)
+	result := todoConvertTask(*resp)
 	return &result, nil
 }
 
@@ -470,58 +557,168 @@ func (c *Client) DeleteTodoTask(ctx context.Context, target, listID, taskID stri
 		return err
 	}
 
-	err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Delete(ctx, nil)
-	if err != nil {
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: todoTaskPath(target, listID, taskID)}, nil); err != nil {
 		return mailboxError("deleting todo task", target, todoGrantHint, err)
 	}
 	return nil
 }
 
-func convertTodoTask(t models.TodoTaskable) TodoTask {
-	task := TodoTask{}
-	if t.GetId() != nil {
-		task.ID = *t.GetId()
+func todoValidImportance(importance string) bool {
+	switch importance {
+	case "low", "normal", "high":
+		return true
 	}
-	if t.GetTitle() != nil {
-		task.Title = *t.GetTitle()
+	return false
+}
+
+// todoKnownStatus and todoKnownImportance drop values outside Graph's enums,
+// which the SDK parsed as unset.
+func todoKnownStatus(status string) string {
+	switch status {
+	case "notStarted", "inProgress", "completed", "waitingOnOthers", "deferred":
+		return status
 	}
-	if t.GetStatus() != nil {
-		task.Status = t.GetStatus().String()
+	return ""
+}
+
+func todoKnownImportance(importance string) string {
+	if todoValidImportance(importance) {
+		return importance
 	}
-	if t.GetImportance() != nil {
-		task.Importance = t.GetImportance().String()
+	return ""
+}
+
+func todoConvertTask(t todoWireTask) TodoTask {
+	task := TodoTask{
+		ID:             t.ID,
+		Title:          t.Title,
+		Status:         todoKnownStatus(t.Status),
+		Importance:     todoKnownImportance(t.Importance),
+		CreatedAt:      todoFormatCreated(t.CreatedDateTime),
+		CompletedAt:    todoNormalizeDateTime(t.CompletedDateTime),
+		DueDate:        todoNormalizeDateTime(t.DueDateTime),
+		StartDate:      todoNormalizeDateTime(t.StartDateTime),
+		IsReminderOn:   t.IsReminderOn,
+		ReminderDate:   todoNormalizeDateTime(t.ReminderDateTime),
+		Categories:     t.Categories,
+		HasAttachments: t.HasAttachments,
 	}
-	if t.GetCreatedDateTime() != nil {
-		task.CreatedAt = t.GetCreatedDateTime().Format("2006-01-02T15:04:05Z")
+	if t.Body != nil {
+		task.Body = t.Body.Content
 	}
-	if t.GetCompletedDateTime() != nil && t.GetCompletedDateTime().GetDateTime() != nil {
-		task.CompletedAt = normalizeGraphUTC(*t.GetCompletedDateTime().GetDateTime())
-	}
-	if t.GetDueDateTime() != nil && t.GetDueDateTime().GetDateTime() != nil {
-		task.DueDate = normalizeGraphUTC(*t.GetDueDateTime().GetDateTime())
-	}
-	if t.GetBody() != nil && t.GetBody().GetContent() != nil {
-		task.Body = *t.GetBody().GetContent()
-	}
-	if t.GetStartDateTime() != nil && t.GetStartDateTime().GetDateTime() != nil {
-		task.StartDate = normalizeGraphUTC(*t.GetStartDateTime().GetDateTime())
-	}
-	if t.GetIsReminderOn() != nil {
-		task.IsReminderOn = *t.GetIsReminderOn()
-	}
-	if t.GetReminderDateTime() != nil && t.GetReminderDateTime().GetDateTime() != nil {
-		task.ReminderDate = normalizeGraphUTC(*t.GetReminderDateTime().GetDateTime())
-	}
-	if t.GetRecurrence() != nil {
-		task.Recurrence = formatRecurrence(t.GetRecurrence())
-	}
-	if t.GetCategories() != nil {
-		task.Categories = t.GetCategories()
-	}
-	if t.GetHasAttachments() != nil {
-		task.HasAttachments = *t.GetHasAttachments()
+	if t.Recurrence != nil {
+		task.Recurrence = todoFormatRecurrence(t.Recurrence)
 	}
 	return task
+}
+
+// todoBuildRecurrence creates a recurrence with no end from a simple
+// recurrence string.
+func todoBuildRecurrence(recurrence string, start time.Time) (*todoWireRecurrence, error) {
+	interval := int32(1)
+	pattern := &todoWirePattern{Interval: &interval}
+
+	switch recurrence {
+	case "daily":
+		pattern.Type = "daily"
+	case "weekdays":
+		pattern.Type = "weekly"
+		pattern.DaysOfWeek = []string{"monday", "tuesday", "wednesday", "thursday", "friday"}
+	case "weekly":
+		pattern.Type = "weekly"
+		pattern.DaysOfWeek = []string{strings.ToLower(start.Weekday().String())}
+	case "monthly":
+		pattern.Type = "absoluteMonthly"
+		day := int32(start.Day())
+		pattern.DayOfMonth = &day
+	case "yearly":
+		pattern.Type = "absoluteYearly"
+		day := int32(start.Day())
+		pattern.DayOfMonth = &day
+		month := int32(start.Month())
+		pattern.Month = &month
+	default:
+		return nil, fmt.Errorf("invalid recurrence %q: use daily, weekdays, weekly, monthly, or yearly", recurrence)
+	}
+
+	return &todoWireRecurrence{
+		Pattern: pattern,
+		Range:   &todoWireRange{StartDate: start.Format("2006-01-02"), Type: "noEnd"},
+	}, nil
+}
+
+// todoFormatRecurrence converts a recurrence pattern to a human-readable string.
+func todoFormatRecurrence(r *todoWireRecurrence) string {
+	p := r.Pattern
+	if p == nil {
+		return ""
+	}
+
+	interval := int32(1)
+	if p.Interval != nil {
+		interval = *p.Interval
+	}
+	dayOfMonth := int32(1)
+	if p.DayOfMonth != nil {
+		dayOfMonth = *p.DayOfMonth
+	}
+
+	switch p.Type {
+	case "daily":
+		if interval == 1 {
+			return "Daily"
+		}
+		return fmt.Sprintf("Every %d days", interval)
+	case "weekly":
+		days := todoFormatDaysOfWeek(p.DaysOfWeek)
+		if interval == 1 {
+			return fmt.Sprintf("Weekly on %s", days)
+		}
+		return fmt.Sprintf("Every %d weeks on %s", interval, days)
+	case "absoluteMonthly":
+		if interval == 1 {
+			return fmt.Sprintf("Monthly on day %d", dayOfMonth)
+		}
+		return fmt.Sprintf("Every %d months on day %d", interval, dayOfMonth)
+	case "relativeMonthly":
+		days := todoFormatDaysOfWeek(p.DaysOfWeek)
+		if interval == 1 {
+			return fmt.Sprintf("Monthly on %s", days)
+		}
+		return fmt.Sprintf("Every %d months on %s", interval, days)
+	case "absoluteYearly":
+		if interval == 1 {
+			return fmt.Sprintf("Yearly on day %d", dayOfMonth)
+		}
+		return fmt.Sprintf("Every %d years on day %d", interval, dayOfMonth)
+	case "relativeYearly":
+		days := todoFormatDaysOfWeek(p.DaysOfWeek)
+		if interval == 1 {
+			return fmt.Sprintf("Yearly on %s", days)
+		}
+		return fmt.Sprintf("Every %d years on %s", interval, days)
+	default:
+		// The SDK parsed an unknown pattern type as unset.
+		return ""
+	}
+}
+
+// todoFormatDaysOfWeek title-cases Graph's day names. An unknown day reads as
+// Sunday, the zero value the SDK gave it.
+func todoFormatDaysOfWeek(days []string) string {
+	if len(days) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(days))
+	for _, d := range days {
+		switch d {
+		case "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday":
+		default:
+			d = "sunday"
+		}
+		names = append(names, strings.ToUpper(d[:1])+d[1:])
+	}
+	return strings.Join(names, ", ")
 }
 
 // --- Checklist Item methods ---
@@ -535,17 +732,18 @@ func (c *Client) ListChecklistItems(ctx context.Context, target, listID, taskID 
 		return nil, err
 	}
 
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().Get(ctx, nil)
-	if err != nil {
+	var resp *collectionPage[todoWireChecklistItem]
+	req := apiRequest{method: http.MethodGet, path: todoTaskPath(target, listID, taskID, "checklistItems")}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("listing checklist items", target, todoGrantHint, err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing checklist items: %w", errNilResponse)
 	}
 
-	result := make([]TodoChecklistItem, 0, len(resp.GetValue()))
-	for _, item := range resp.GetValue() {
-		result = append(result, convertChecklistItem(item))
+	result := make([]TodoChecklistItem, 0, len(resp.Value))
+	for _, item := range resp.Value {
+		result = append(result, todoConvertChecklistItem(item))
 	}
 	return result, nil
 }
@@ -562,15 +760,20 @@ func (c *Client) CreateChecklistItem(ctx context.Context, target, listID, taskID
 		return nil, err
 	}
 
-	item := models.NewChecklistItem()
-	item.SetDisplayName(&displayName)
-
-	created, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().Post(ctx, item, nil)
-	if err != nil {
+	var created *todoWireChecklistItem
+	req := apiRequest{
+		method: http.MethodPost,
+		path:   todoTaskPath(target, listID, taskID, "checklistItems"),
+		body:   todoChecklistItemWrite{DisplayName: &displayName},
+	}
+	if err := c.rest.do(ctx, req, &created); err != nil {
 		return nil, mailboxError("creating checklist item", target, todoGrantHint, err)
 	}
+	if created == nil {
+		return nil, fmt.Errorf("creating checklist item: %w", errNilResponse)
+	}
 
-	result := convertChecklistItem(created)
+	result := todoConvertChecklistItem(*created)
 	return &result, nil
 }
 
@@ -589,20 +792,20 @@ func (c *Client) UpdateChecklistItem(ctx context.Context, target, listID, taskID
 		return nil, err
 	}
 
-	item := models.NewChecklistItem()
-	if displayName != nil {
-		item.SetDisplayName(displayName)
+	var updated *todoWireChecklistItem
+	req := apiRequest{
+		method: http.MethodPatch,
+		path:   todoTaskPath(target, listID, taskID, "checklistItems", itemID),
+		body:   todoChecklistItemWrite{DisplayName: displayName, IsChecked: isChecked},
 	}
-	if isChecked != nil {
-		item.SetIsChecked(isChecked)
-	}
-
-	updated, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().ByChecklistItemId(itemID).Patch(ctx, item, nil)
-	if err != nil {
+	if err := c.rest.do(ctx, req, &updated); err != nil {
 		return nil, mailboxError("updating checklist item", target, todoGrantHint, err)
 	}
+	if updated == nil {
+		return nil, fmt.Errorf("updating checklist item: %w", errNilResponse)
+	}
 
-	result := convertChecklistItem(updated)
+	result := todoConvertChecklistItem(*updated)
 	return &result, nil
 }
 
@@ -621,8 +824,8 @@ func (c *Client) DeleteChecklistItem(ctx context.Context, target, listID, taskID
 		return err
 	}
 
-	err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().ByChecklistItemId(itemID).Delete(ctx, nil)
-	if err != nil {
+	req := apiRequest{method: http.MethodDelete, path: todoTaskPath(target, listID, taskID, "checklistItems", itemID)}
+	if err := c.rest.do(ctx, req, nil); err != nil {
 		return mailboxError("deleting checklist item", target, todoGrantHint, err)
 	}
 	return nil
@@ -643,42 +846,39 @@ func (c *Client) ToggleChecklistItem(ctx context.Context, target, listID, taskID
 		return nil, err
 	}
 
+	path := todoTaskPath(target, listID, taskID, "checklistItems", itemID)
+
 	// Get current state
-	current, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().ByChecklistItemId(itemID).Get(ctx, nil)
-	if err != nil {
+	var current *todoWireChecklistItem
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: path}, &current); err != nil {
 		return nil, mailboxError("getting checklist item", target, todoGrantHint, err)
 	}
-
-	// Flip the IsChecked value
-	newChecked := current.GetIsChecked() == nil || !*current.GetIsChecked()
-
-	patch := models.NewChecklistItem()
-	patch.SetIsChecked(&newChecked)
-
-	updated, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).ChecklistItems().ByChecklistItemId(itemID).Patch(ctx, patch, nil)
-	if err != nil {
-		return nil, mailboxError("toggling checklist item", target, todoGrantHint, err)
+	if current == nil {
+		return nil, fmt.Errorf("getting checklist item: %w", errNilResponse)
 	}
 
-	result := convertChecklistItem(updated)
+	newChecked := !current.IsChecked
+
+	var updated *todoWireChecklistItem
+	req := apiRequest{method: http.MethodPatch, path: path, body: todoChecklistItemWrite{IsChecked: &newChecked}}
+	if err := c.rest.do(ctx, req, &updated); err != nil {
+		return nil, mailboxError("toggling checklist item", target, todoGrantHint, err)
+	}
+	if updated == nil {
+		return nil, fmt.Errorf("toggling checklist item: %w", errNilResponse)
+	}
+
+	result := todoConvertChecklistItem(*updated)
 	return &result, nil
 }
 
-func convertChecklistItem(item models.ChecklistItemable) TodoChecklistItem {
-	ci := TodoChecklistItem{}
-	if item.GetId() != nil {
-		ci.ID = *item.GetId()
+func todoConvertChecklistItem(item todoWireChecklistItem) TodoChecklistItem {
+	return TodoChecklistItem{
+		ID:          item.ID,
+		DisplayName: item.DisplayName,
+		IsChecked:   item.IsChecked,
+		CreatedAt:   todoFormatCreated(item.CreatedDateTime),
 	}
-	if item.GetDisplayName() != nil {
-		ci.DisplayName = *item.GetDisplayName()
-	}
-	if item.GetIsChecked() != nil {
-		ci.IsChecked = *item.GetIsChecked()
-	}
-	if item.GetCreatedDateTime() != nil {
-		ci.CreatedAt = item.GetCreatedDateTime().Format("2006-01-02T15:04:05Z")
-	}
-	return ci
 }
 
 // --- Attachment methods ---
@@ -692,30 +892,18 @@ func (c *Client) ListTodoAttachments(ctx context.Context, target, listID, taskID
 		return nil, err
 	}
 
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Attachments().Get(ctx, nil)
-	if err != nil {
+	var resp *collectionPage[todoWireAttachment]
+	req := apiRequest{method: http.MethodGet, path: todoTaskPath(target, listID, taskID, "attachments")}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("listing todo attachments", target, todoGrantHint, err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing todo attachments: %w", errNilResponse)
 	}
 
-	result := make([]TodoAttachment, 0, len(resp.GetValue()))
-	for _, a := range resp.GetValue() {
-		att := TodoAttachment{}
-		if a.GetId() != nil {
-			att.ID = *a.GetId()
-		}
-		if a.GetName() != nil {
-			att.Name = *a.GetName()
-		}
-		if a.GetContentType() != nil {
-			att.ContentType = *a.GetContentType()
-		}
-		if a.GetSize() != nil {
-			att.Size = *a.GetSize()
-		}
-		result = append(result, att)
+	result := make([]TodoAttachment, 0, len(resp.Value))
+	for _, a := range resp.Value {
+		result = append(result, a.toTodoAttachment())
 	}
 	return result, nil
 }
@@ -732,31 +920,22 @@ func (c *Client) UploadTodoAttachment(ctx context.Context, target, listID, taskI
 		return nil, err
 	}
 
-	att := models.NewTaskFileAttachment()
-	odataType := "#microsoft.graph.taskFileAttachment"
-	att.SetOdataType(&odataType)
-	att.SetName(&name)
-	att.SetContentType(&contentType)
-	att.SetContentBytes(content)
+	att := todoFileAttachmentWrite{ODataType: todoFileAttachmentType, ContentType: contentType, Name: name}
+	if content != nil {
+		encoded := base64.StdEncoding.EncodeToString(content)
+		att.ContentBytes = &encoded
+	}
 
-	created, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Attachments().Post(ctx, att, nil)
-	if err != nil {
+	var created *todoWireAttachment
+	req := apiRequest{method: http.MethodPost, path: todoTaskPath(target, listID, taskID, "attachments"), body: att}
+	if err := c.rest.do(ctx, req, &created); err != nil {
 		return nil, mailboxError("uploading todo attachment", target, todoGrantHint, err)
 	}
+	if created == nil {
+		return nil, fmt.Errorf("uploading todo attachment: %w", errNilResponse)
+	}
 
-	result := TodoAttachment{}
-	if created.GetId() != nil {
-		result.ID = *created.GetId()
-	}
-	if created.GetName() != nil {
-		result.Name = *created.GetName()
-	}
-	if created.GetContentType() != nil {
-		result.ContentType = *created.GetContentType()
-	}
-	if created.GetSize() != nil {
-		result.Size = *created.GetSize()
-	}
+	result := created.toTodoAttachment()
 	return &result, nil
 }
 
@@ -772,21 +951,37 @@ func (c *Client) DownloadTodoAttachment(ctx context.Context, target, listID, tas
 		return "", "", nil, e
 	}
 
-	att, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Attachments().ByAttachmentBaseId(attachmentID).Get(ctx, nil)
+	resp, err := c.rest.send(ctx, apiRequest{method: http.MethodGet, path: todoTaskPath(target, listID, taskID, "attachments", attachmentID)})
 	if err != nil {
 		return "", "", nil, mailboxError("downloading todo attachment", target, todoGrantHint, err)
 	}
-
-	if att.GetName() != nil {
-		name = *att.GetName()
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, todoAttachmentResponseLimit+1))
+	if err != nil {
+		return "", "", nil, mailboxError("downloading todo attachment", target, todoGrantHint, fmt.Errorf("reading Graph response: %w", err))
 	}
-	if att.GetContentType() != nil {
-		contentType = *att.GetContentType()
+	if len(data) > todoAttachmentResponseLimit {
+		return "", "", nil, fmt.Errorf("attachment exceeds %d byte limit", maxAttachmentBytes)
+	}
+	var att *todoWireAttachment
+	if len(bytes.TrimSpace(data)) > 0 {
+		if err := json.Unmarshal(data, &att); err != nil {
+			return "", "", nil, mailboxError("downloading todo attachment", target, todoGrantHint, fmt.Errorf("decoding Graph response: %w", err))
+		}
+	}
+	if att == nil {
+		return "", "", nil, fmt.Errorf("downloading todo attachment: %w", errNilResponse)
 	}
 
-	// Type-assert to TaskFileAttachmentable to access ContentBytes
-	if fileAtt, ok := att.(models.TaskFileAttachmentable); ok {
-		content = fileAtt.GetContentBytes()
+	name = att.Name
+	contentType = att.ContentType
+
+	// Only a taskFileAttachment carries content.
+	if att.ODataType == todoFileAttachmentType && att.ContentBytes != nil {
+		content, err = base64.StdEncoding.DecodeString(*att.ContentBytes)
+		if err != nil {
+			return "", "", nil, mailboxError("downloading todo attachment", target, todoGrantHint, err)
+		}
 	}
 
 	if len(content) > maxAttachmentBytes {
@@ -811,8 +1006,8 @@ func (c *Client) DeleteTodoAttachment(ctx context.Context, target, listID, taskI
 		return err
 	}
 
-	err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).Attachments().ByAttachmentBaseId(attachmentID).Delete(ctx, nil)
-	if err != nil {
+	req := apiRequest{method: http.MethodDelete, path: todoTaskPath(target, listID, taskID, "attachments", attachmentID)}
+	if err := c.rest.do(ctx, req, nil); err != nil {
 		return mailboxError("deleting todo attachment", target, todoGrantHint, err)
 	}
 	return nil
@@ -829,17 +1024,18 @@ func (c *Client) ListLinkedResources(ctx context.Context, target, listID, taskID
 		return nil, err
 	}
 
-	resp, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).LinkedResources().Get(ctx, nil)
-	if err != nil {
+	var resp *collectionPage[todoWireLinkedResource]
+	req := apiRequest{method: http.MethodGet, path: todoTaskPath(target, listID, taskID, "linkedResources")}
+	if err := c.rest.do(ctx, req, &resp); err != nil {
 		return nil, mailboxError("listing linked resources", target, todoGrantHint, err)
 	}
 	if resp == nil {
 		return nil, fmt.Errorf("listing linked resources: %w", errNilResponse)
 	}
 
-	result := make([]TodoLinkedResource, 0, len(resp.GetValue()))
-	for _, r := range resp.GetValue() {
-		result = append(result, convertLinkedResource(r))
+	result := make([]TodoLinkedResource, 0, len(resp.Value))
+	for _, r := range resp.Value {
+		result = append(result, r.toTodoLinkedResource())
 	}
 	return result, nil
 }
@@ -856,18 +1052,23 @@ func (c *Client) CreateLinkedResource(ctx context.Context, target, listID, taskI
 		return nil, err
 	}
 
-	lr := models.NewLinkedResource()
-	lr.SetDisplayName(&displayName)
-	lr.SetApplicationName(&appName)
-	lr.SetExternalId(&externalID)
-	lr.SetWebUrl(&webURL)
+	body := struct {
+		ApplicationName string `json:"applicationName"`
+		DisplayName     string `json:"displayName"`
+		ExternalID      string `json:"externalId"`
+		WebURL          string `json:"webUrl"`
+	}{appName, displayName, externalID, webURL}
 
-	created, err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).LinkedResources().Post(ctx, lr, nil)
-	if err != nil {
+	var created *todoWireLinkedResource
+	req := apiRequest{method: http.MethodPost, path: todoTaskPath(target, listID, taskID, "linkedResources"), body: body}
+	if err := c.rest.do(ctx, req, &created); err != nil {
 		return nil, mailboxError("creating linked resource", target, todoGrantHint, err)
 	}
+	if created == nil {
+		return nil, fmt.Errorf("creating linked resource: %w", errNilResponse)
+	}
 
-	result := convertLinkedResource(created)
+	result := created.toTodoLinkedResource()
 	return &result, nil
 }
 
@@ -886,29 +1087,9 @@ func (c *Client) DeleteLinkedResource(ctx context.Context, target, listID, taskI
 		return err
 	}
 
-	err := c.targetUser(target).Todo().Lists().ByTodoTaskListId(listID).Tasks().ByTodoTaskId(taskID).LinkedResources().ByLinkedResourceId(resourceID).Delete(ctx, nil)
-	if err != nil {
+	req := apiRequest{method: http.MethodDelete, path: todoTaskPath(target, listID, taskID, "linkedResources", resourceID)}
+	if err := c.rest.do(ctx, req, nil); err != nil {
 		return mailboxError("deleting linked resource", target, todoGrantHint, err)
 	}
 	return nil
-}
-
-func convertLinkedResource(r models.LinkedResourceable) TodoLinkedResource {
-	lr := TodoLinkedResource{}
-	if r.GetId() != nil {
-		lr.ID = *r.GetId()
-	}
-	if r.GetDisplayName() != nil {
-		lr.DisplayName = *r.GetDisplayName()
-	}
-	if r.GetApplicationName() != nil {
-		lr.ApplicationName = *r.GetApplicationName()
-	}
-	if r.GetExternalId() != nil {
-		lr.ExternalID = *r.GetExternalId()
-	}
-	if r.GetWebUrl() != nil {
-		lr.WebURL = *r.GetWebUrl()
-	}
-	return lr
 }
