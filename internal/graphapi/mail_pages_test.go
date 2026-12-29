@@ -14,7 +14,6 @@ import (
 	absauth "github.com/microsoft/kiota-abstractions-go/authentication"
 	khttp "github.com/microsoft/kiota-http-go"
 	msgraphsdk "github.com/microsoftgraph/msgraph-sdk-go"
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
 )
 
 func TestListMessagesCollectsPagesWithRequestedShape(t *testing.T) {
@@ -143,7 +142,7 @@ func TestListMessagesCollectsRootPages(t *testing.T) {
 	}{
 		{
 			name:             "me",
-			firstPath:        "/v1.0/users/me-token-to-replace/messages",
+			firstPath:        "/v1.0/me/messages",
 			continuationPath: "/v1.0/me/messages",
 			continuationLink: "https://graph.microsoft.com/v1.0/me/messages?$skiptoken=second",
 		},
@@ -250,6 +249,10 @@ func TestListMessagesRejectsNilSDKResponse(t *testing.T) {
 		})
 	}
 }
+
+// mailMePath is the signed-in user's mailbox as the plain HTTP client
+// addresses it.
+const mailMePath = "/v1.0/me"
 
 type roundTripFunc func(*http.Request) *http.Response
 
@@ -644,26 +647,24 @@ func TestValidateGraphContinuationBindsExpectedGraphCloud(t *testing.T) {
 	}
 }
 
-func messages(ids ...string) []models.Messageable {
-	values := make([]models.Messageable, 0, len(ids))
+func messages(ids ...string) []mailWireMessage {
+	values := make([]mailWireMessage, 0, len(ids))
 	for _, id := range ids {
-		message := models.NewMessage()
-		message.SetId(&id)
-		values = append(values, message)
+		values = append(values, mailWireMessage{ID: id})
 	}
 	return values
 }
 
-func assertMessageIDs(t *testing.T, got []models.Messageable, want ...string) {
+func assertMessageIDs(t *testing.T, got []mailWireMessage, want ...string) {
 	t.Helper()
 	if len(got) != len(want) {
 		t.Fatalf("message count = %d, want %d", len(got), len(want))
 	}
 	for i, message := range got {
-		if message.GetId() == nil {
+		if message.ID == "" {
 			t.Fatalf("message %d has no ID", i)
 		}
-		if actual := *message.GetId(); actual != want[i] {
+		if actual := message.ID; actual != want[i] {
 			t.Errorf("message %d ID = %q, want %q", i, actual, want[i])
 		}
 	}

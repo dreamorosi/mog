@@ -39,7 +39,7 @@ func TestMessageDetailReadsPreserveSelectedCategories(t *testing.T) {
 							if !batch {
 								// The test transport bypasses the SDK middleware that
 								// rewrites the signed-in-user placeholder to /me.
-								wantPath = "/users/me-token-to-replace/messages/" + messageID
+								wantPath = "/me/messages/" + messageID
 							}
 							if target != "" {
 								wantPath = "/users/" + target + "/messages/" + messageID

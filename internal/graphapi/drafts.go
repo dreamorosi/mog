@@ -3,9 +3,10 @@ package graphapi
 import (
 	"context"
 	"fmt"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 )
 
 // DraftMessage is a simplified draft message for output
@@ -25,12 +26,15 @@ func (c *Client) ListDrafts(ctx context.Context, target string, top int32) ([]Dr
 	top = clampTop(top)
 
 	selectFields := []string{"id", "subject", "toRecipients", "ccRecipients", "bccRecipients", "body", "createdDateTime"}
-	resp, err := c.targetUser(target).MailFolders().ByMailFolderId("drafts").Messages().Get(ctx, &users.ItemMailFoldersItemMessagesRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemMailFoldersItemMessagesRequestBuilderGetQueryParameters{
-			Top:    &top,
-			Select: selectFields,
-		},
-	})
+	query := url.Values{}
+	query.Set("$top", strconv.FormatInt(int64(top), 10))
+	query.Set("$select", strings.Join(selectFields, ","))
+	var resp *collectionPage[mailWireMessage]
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "mailFolders", "drafts", "messages"),
+		query:  query,
+	}, &resp)
 	if err != nil {
 		return nil, fmt.Errorf("listing drafts: %w", err)
 	}
@@ -38,9 +42,9 @@ func (c *Client) ListDrafts(ctx context.Context, target string, top int32) ([]Dr
 		return nil, fmt.Errorf("listing drafts: %w", errNilResponse)
 	}
 
-	drafts := make([]DraftMessage, 0, len(resp.GetValue()))
-	for _, msg := range resp.GetValue() {
-		drafts = append(drafts, convertDraft(msg))
+	drafts := make([]DraftMessage, 0, len(resp.Value))
+	for i := range resp.Value {
+		drafts = append(drafts, convertDraft(&resp.Value[i]))
 	}
 	return drafts, nil
 }
@@ -60,42 +64,33 @@ func (c *Client) CreateDraft(ctx context.Context, target, subject, body string, 
 	if err := validateInlineAttachments(body, isHTML, inlineAttachments); err != nil {
 		return nil, err
 	}
-	msg := models.NewMessage()
-	msg.SetSubject(&subject)
+	msg := newMailWireMessageWrite()
+	msg.Subject = &subject
+	msg.Body = mailBody(body, isHTML)
 
-	bodyObj := models.NewItemBody()
-	bodyObj.SetContent(&body)
-	if isHTML {
-		html := models.HTML_BODYTYPE
-		bodyObj.SetContentType(&html)
-	} else {
-		text := models.TEXT_BODYTYPE
-		bodyObj.SetContentType(&text)
-	}
-	msg.SetBody(bodyObj)
-
-	toR, err := makeRecipients(to)
+	toR, err := newWireRecipients(to)
 	if err != nil {
 		return nil, fmt.Errorf("invalid to recipient: %w", err)
 	}
-	msg.SetToRecipients(toR)
+	msg.ToRecipients = mailRecipientList(toR)
 
 	if len(cc) > 0 {
-		ccR, err := makeRecipients(cc)
+		ccR, err := newWireRecipients(cc)
 		if err != nil {
 			return nil, fmt.Errorf("invalid cc recipient: %w", err)
 		}
-		msg.SetCcRecipients(ccR)
+		msg.CcRecipients = mailRecipientList(ccR)
 	}
 	if len(bcc) > 0 {
-		bccR, err := makeRecipients(bcc)
+		bccR, err := newWireRecipients(bcc)
 		if err != nil {
 			return nil, fmt.Errorf("invalid bcc recipient: %w", err)
 		}
-		msg.SetBccRecipients(bccR)
+		msg.BccRecipients = mailRecipientList(bccR)
 	}
 
-	result, err := c.targetUser(target).Messages().Post(ctx, msg, nil)
+	var result *mailWireMessage
+	err = c.rest.do(ctx, apiRequest{method: http.MethodPost, path: userPath(target, "messages"), body: msg}, &result)
 	if err != nil {
 		if target != "" {
 			return nil, sharedMailboxDraftError("creating draft", target, err)
@@ -106,13 +101,12 @@ func (c *Client) CreateDraft(ctx context.Context, target, subject, body string, 
 		return nil, fmt.Errorf("creating draft: Graph returned no draft")
 	}
 	if len(inlineAttachments) > 0 {
-		draftID := derefStr(result.GetId())
+		draftID := result.ID
 		if draftID == "" {
 			return nil, fmt.Errorf("creating draft: Graph returned a draft without an ID")
 		}
 		for _, attachment := range inlineAttachments {
-			fileAttachment := newInlineFileAttachment(attachment)
-			_, err := c.targetUser(target).Messages().ByMessageId(draftID).Attachments().Post(ctx, fileAttachment, nil)
+			_, err := c.postDraftAttachment(ctx, target, draftID, newInlineFileAttachment(attachment))
 			if err != nil {
 				action := fmt.Sprintf("adding inline attachment %q to draft", attachment.ContentID)
 				if target != "" {
@@ -127,6 +121,21 @@ func (c *Client) CreateDraft(ctx context.Context, target, subject, body string, 
 
 	draft := convertDraft(result)
 	return &draft, nil
+}
+
+// postDraftAttachment adds attachment to a draft and returns the attachment
+// Graph created, or nil when the response has no body.
+func (c *Client) postDraftAttachment(ctx context.Context, target, draftID string, attachment mailWireFileAttachmentWrite) (*mailWireAttachment, error) {
+	if err := c.ensureWritable(); err != nil {
+		return nil, err
+	}
+	var created *mailWireAttachment
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPost,
+		path:   userPath(target, "messages", draftID, "attachments"),
+		body:   attachment,
+	}, &created)
+	return created, err
 }
 
 // SendDraft sends an existing draft from the target mailbox, or from the
@@ -148,7 +157,7 @@ func (c *Client) SendDraft(ctx context.Context, target, draftID string) error {
 	if err := c.requireDraft(ctx, target, draftID); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Messages().ByMessageId(draftID).Send().Post(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: userPath(target, "messages", draftID, "send")}, nil)
 	if err != nil {
 		if target != "" {
 			return fmt.Errorf("sending draft from %s: %w\n\nSending a draft that lives in another mailbox needs the Mail.Send.Shared scope (sign in again with --scope Mail.Send.Shared), Send As or Send on Behalf Of on that mailbox in Exchange, and Full Access on it. The Full Access that allowed the draft to be created there is necessary but not sufficient: it confers no right to send", target, err)
@@ -170,30 +179,9 @@ func (c *Client) DeleteDraft(ctx context.Context, target, draftID string) error 
 	if err := c.requireDraft(ctx, target, draftID); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Messages().ByMessageId(draftID).Delete(ctx, nil)
+	err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "messages", draftID)}, nil)
 	if err != nil {
 		return fmt.Errorf("deleting draft: %w", err)
 	}
 	return nil
-}
-
-// convertDraft converts a Graph API message to a DraftMessage
-func convertDraft(msg models.Messageable) DraftMessage {
-	d := DraftMessage{}
-	if msg.GetId() != nil {
-		d.ID = *msg.GetId()
-	}
-	if msg.GetSubject() != nil {
-		d.Subject = *msg.GetSubject()
-	}
-	d.To = recipientAddresses(msg.GetToRecipients())
-	d.Cc = recipientAddresses(msg.GetCcRecipients())
-	d.Bcc = recipientAddresses(msg.GetBccRecipients())
-	if msg.GetBody() != nil && msg.GetBody().GetContent() != nil {
-		d.Body = *msg.GetBody().GetContent()
-	}
-	if msg.GetCreatedDateTime() != nil {
-		d.Created = msg.GetCreatedDateTime().Format("2006-01-02T15:04:05Z")
-	}
-	return d
 }

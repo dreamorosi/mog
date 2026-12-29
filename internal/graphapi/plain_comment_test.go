@@ -56,14 +56,14 @@ func TestPlainReplyAndForwardSendRenderedCommentWithoutReadingOriginal(t *testin
 		action string
 		call   func(*Client, string) error
 	}{
-		{"reply", "", meBuilderPath, "/reply", func(c *Client, target string) error {
+		{"reply", "", mailMePath, "/reply", func(c *Client, target string) error {
 			return c.ReplyMessage(context.Background(), target, "AAA", &ReplyOptions{Body: text})
 		}},
 		{"reply-all from a shared mailbox", "team@example.com", "/v1.0/users/team@example.com", "/replyAll",
 			func(c *Client, target string) error {
 				return c.ReplyMessage(context.Background(), target, "AAA", &ReplyOptions{Body: text, ReplyAll: true})
 			}},
-		{"forward", "", meBuilderPath, "/forward", func(c *Client, target string) error {
+		{"forward", "", mailMePath, "/forward", func(c *Client, target string) error {
 			return c.ForwardMessage(context.Background(), target, "AAA", &ForwardOptions{To: []string{"person@example.com"}, Comment: text})
 		}},
 	}
@@ -288,7 +288,7 @@ func TestImmediateHTMLReplyWithRecipientsAcceptsFullDocument(t *testing.T) {
 	const document = `<!doctype html><html><head><style>p {color: red}</style></head><body><p>Hello</p></body></html>`
 	for _, all := range []bool{false, true} {
 		for _, target := range []string{"", "team@example.com"} {
-			base := meBuilderPath
+			base := mailMePath
 			if target != "" {
 				base = "/v1.0/users/" + target
 			}

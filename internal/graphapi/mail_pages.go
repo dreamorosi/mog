@@ -3,16 +3,16 @@ package graphapi
 import (
 	"context"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 // messagePage is one page of Graph messages and its opaque continuation URL.
 type messagePage struct {
-	Values   []models.Messageable
+	Values   []mailWireMessage
 	NextLink string
 }
 
@@ -24,12 +24,12 @@ func collectMessagePages(
 	limit int32,
 	first func(context.Context, int32) (messagePage, error),
 	next func(context.Context, string, int32) (messagePage, error),
-) ([]models.Messageable, error) {
+) ([]mailWireMessage, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if limit <= 0 {
-		return []models.Messageable{}, nil
+		return []mailWireMessage{}, nil
 	}
 	return collectMessagePagesMode(ctx, limit, limit, true, first, next)
 }
@@ -41,7 +41,7 @@ func collectAllMessagePages(
 	pageSize int32,
 	first func(context.Context, int32) (messagePage, error),
 	next func(context.Context, string, int32) (messagePage, error),
-) ([]models.Messageable, error) {
+) ([]mailWireMessage, error) {
 	if pageSize <= 0 {
 		return nil, fmt.Errorf("message page size must be positive")
 	}
@@ -55,13 +55,13 @@ func collectMessagePagesMode(
 	bounded bool,
 	first func(context.Context, int32) (messagePage, error),
 	next func(context.Context, string, int32) (messagePage, error),
-) ([]models.Messageable, error) {
+) ([]mailWireMessage, error) {
 	page, err := first(ctx, pageSize)
 	if err != nil {
 		return nil, err
 	}
 
-	result := make([]models.Messageable, 0)
+	result := make([]mailWireMessage, 0)
 	seenIDs := make(map[string]struct{})
 	seenLinks := make(map[string]struct{})
 	for {
@@ -73,10 +73,10 @@ func collectMessagePagesMode(
 			if bounded && int32(len(result)) == limit {
 				return result, nil
 			}
-			if message == nil || message.GetId() == nil || *message.GetId() == "" {
+			if message.ID == "" {
 				return nil, fmt.Errorf("message page contains a message without an ID")
 			}
-			id := *message.GetId()
+			id := message.ID
 			if _, exists := seenIDs[id]; exists {
 				continue
 			}
@@ -106,44 +106,38 @@ func collectMessagePagesMode(
 	}
 }
 
+// collectUserMessagePages lists the target mailbox's messages, or one
+// folder's when folderID is set, with query on the first request. complete
+// consumes every page; otherwise at most pageSize messages are returned.
 func (c *Client) collectUserMessagePages(
 	ctx context.Context,
 	target string,
+	folderID string,
 	pageSize int32,
 	complete bool,
-	query *users.ItemMessagesRequestBuilderGetQueryParameters,
-) ([]models.Messageable, error) {
+	query url.Values,
+) ([]mailWireMessage, error) {
+	path := userPath(target, "messages")
+	collection := "messages"
+	if folderID != "" {
+		path = userPath(target, "mailFolders", folderID, "messages")
+		collection = "mailFolders/" + url.PathEscape(folderID) + "/messages"
+	}
+	header := c.immutableIDHeader(nil)
 	first := func(ctx context.Context, top int32) (messagePage, error) {
-		query.Top = &top
-		response, err := c.targetUser(target).Messages().Get(ctx, &users.ItemMessagesRequestBuilderGetRequestConfiguration{
-			Headers:         c.messageIDHeaders(nil),
-			QueryParameters: query,
-		})
-		if err != nil {
-			return messagePage{}, err
-		}
-		if response == nil {
-			return messagePage{}, errNilMessageResponse
-		}
-		return messagePage{Values: response.GetValue(), NextLink: derefStr(response.GetOdataNextLink())}, nil
+		pageQuery := url.Values{}
+		maps.Copy(pageQuery, query)
+		pageQuery.Set("$top", strconv.FormatInt(int64(top), 10))
+		return c.mailMessagePage(ctx, apiRequest{method: http.MethodGet, path: path, query: pageQuery, header: header})
 	}
 	next := func(ctx context.Context, nextLink string, _ int32) (messagePage, error) {
 		if err := validateGraphContinuation(nextLink, graphContinuationScope{
 			host:           defaultGraphAPIHost,
-			collectionPath: graphUserCollectionPath(target, "messages"),
+			collectionPath: graphUserCollectionPath(target, collection),
 		}); err != nil {
 			return messagePage{}, err
 		}
-		response, err := users.NewItemMessagesRequestBuilder(nextLink, c.inner.GetAdapter()).Get(ctx, &users.ItemMessagesRequestBuilderGetRequestConfiguration{
-			Headers: c.messageIDHeaders(nil),
-		})
-		if err != nil {
-			return messagePage{}, err
-		}
-		if response == nil {
-			return messagePage{}, errNilMessageResponse
-		}
-		return messagePage{Values: response.GetValue(), NextLink: derefStr(response.GetOdataNextLink())}, nil
+		return c.mailMessagePage(ctx, apiRequest{method: http.MethodGet, path: nextLink, header: header})
 	}
 	if complete {
 		return collectAllMessagePages(ctx, pageSize, first, next)
@@ -151,11 +145,22 @@ func (c *Client) collectUserMessagePages(
 	return collectMessagePages(ctx, pageSize, first, next)
 }
 
+func (c *Client) mailMessagePage(ctx context.Context, req apiRequest) (messagePage, error) {
+	var page *collectionPage[mailWireMessage]
+	if err := c.rest.do(ctx, req, &page); err != nil {
+		return messagePage{}, err
+	}
+	if page == nil {
+		return messagePage{}, errNilMessageResponse
+	}
+	return messagePage{Values: page.Value, NextLink: page.NextLink}, nil
+}
+
 const defaultGraphAPIHost = "graph.microsoft.com"
 
 // graphContinuationScope limits a Graph continuation to one host and
-// collection. A continuation is replayed through the authenticated SDK
-// adapter, so both must be verified before the request.
+// collection. A continuation is replayed with the client's credentials, so
+// both must be verified before the request.
 type graphContinuationScope struct {
 	host           string
 	collectionPath string

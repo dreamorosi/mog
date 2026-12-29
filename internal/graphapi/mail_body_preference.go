@@ -2,10 +2,8 @@ package graphapi
 
 import (
 	"fmt"
+	"net/http"
 	"strings"
-
-	abs "github.com/microsoft/kiota-abstractions-go"
-	khttp "github.com/microsoft/kiota-http-go"
 )
 
 const (
@@ -62,39 +60,20 @@ func (p MessageBodyPreference) headerValue() (string, error) {
 	}
 }
 
-type messageBodyResponseContract struct {
-	preference MessageBodyPreference
-	inspection *khttp.HeadersInspectionOptions
-}
-
-func newMessageBodyResponseContract(preference MessageBodyPreference) (*abs.RequestHeaders, []abs.RequestOption, *messageBodyResponseContract, error) {
+// mailBodyPreferenceHeader returns the request header asking Graph for
+// preference, or nil for Graph's default representation. The response must
+// then be checked with verifyPreferenceApplied.
+func mailBodyPreferenceHeader(preference MessageBodyPreference) (http.Header, error) {
 	value, err := preference.headerValue()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, err
 	}
 	if preference == MessageBodyDefault {
-		return nil, nil, nil, nil
+		return nil, nil
 	}
-
-	headers := abs.NewRequestHeaders()
-	headers.Add(preferHeader, value)
-	inspection := khttp.NewHeadersInspectionOptions()
-	inspection.InspectResponseHeaders = true
-	return headers, []abs.RequestOption{inspection}, &messageBodyResponseContract{
-		preference: preference,
-		inspection: inspection,
-	}, nil
-}
-
-func newBodyResponseContract(preference BodyPreference) (*abs.RequestHeaders, []abs.RequestOption, *messageBodyResponseContract, error) {
-	return newMessageBodyResponseContract(preference)
-}
-
-func (c *messageBodyResponseContract) verify() error {
-	if c == nil {
-		return nil
-	}
-	return verifyPreferenceApplied(c.inspection.GetResponseHeaders().Get(preferenceAppliedHeader), c.preference)
+	header := http.Header{}
+	header.Add(preferHeader, value)
+	return header, nil
 }
 
 func verifyPreferenceApplied(values []string, preference MessageBodyPreference) error {

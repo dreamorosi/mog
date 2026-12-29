@@ -20,7 +20,7 @@ func TestCreateReplyDraftAddsInlineImagesInOrder(t *testing.T) {
 	}{
 		{
 			name:         "own mailbox reply with one PNG",
-			basePath:     meBuilderPath,
+			basePath:     mailMePath,
 			createAction: "createReply",
 			attachments: []InlineAttachmentInput{{
 				ContentID: "hero", ContentType: "image/png", Name: "hero.png", Content: []byte("png-bytes"),
@@ -151,10 +151,10 @@ func TestCreateStandaloneDraftInlineOwnMailboxIsAllowedByNoSend(t *testing.T) {
 		calls++
 		switch calls {
 		case 1:
-			assertReplyDraftRequest(t, req, http.MethodPost, meBuilderPath+"/messages")
+			assertReplyDraftRequest(t, req, http.MethodPost, mailMePath+"/messages")
 			return graphJSONResponse(req, `{"id":"draft-id","subject":"Subject"}`)
 		case 2:
-			assertReplyDraftRequest(t, req, http.MethodPost, meBuilderPath+"/messages/draft-id/attachments")
+			assertReplyDraftRequest(t, req, http.MethodPost, mailMePath+"/messages/draft-id/attachments")
 			assertInlineAttachmentPayload(t, req, attachment)
 			return graphJSONResponse(req, `{"@odata.type":"#microsoft.graph.fileAttachment","id":"attachment-id"}`)
 		default:
@@ -215,7 +215,7 @@ func TestCreateReplyDraftCleansUpAfterPostCreationFailure(t *testing.T) {
 				calls++
 				if req.Method == http.MethodDelete {
 					deleted = true
-					assertReplyDraftRequest(t, req, http.MethodDelete, meBuilderPath+"/messages/draft-id")
+					assertReplyDraftRequest(t, req, http.MethodDelete, mailMePath+"/messages/draft-id")
 					return replyDraftNoContentResponse(req)
 				}
 				if calls == 1 {
@@ -256,7 +256,7 @@ func TestCreateStandaloneDraftCleansUpAfterInlineAttachmentFailure(t *testing.T)
 		case 2:
 			return replyDraftErrorResponse(req, http.StatusInternalServerError, "AttachmentFailure", "Upload refused")
 		case 3:
-			assertReplyDraftRequest(t, req, http.MethodDelete, meBuilderPath+"/messages/draft-id")
+			assertReplyDraftRequest(t, req, http.MethodDelete, mailMePath+"/messages/draft-id")
 			return replyDraftNoContentResponse(req)
 		default:
 			t.Fatalf("unexpected Graph request: %s %s", req.Method, req.URL.Path)
@@ -284,7 +284,7 @@ func TestCreateReplyDraftCleanupFailureReportsSurvivingDraftAndPreservesCause(t 
 		case 2:
 			return replyDraftErrorResponse(req, http.StatusForbidden, "OriginalFailure", "Patch refused")
 		case 3:
-			assertReplyDraftRequest(t, req, http.MethodDelete, meBuilderPath+"/messages/draft-id")
+			assertReplyDraftRequest(t, req, http.MethodDelete, mailMePath+"/messages/draft-id")
 			return replyDraftErrorResponse(req, http.StatusForbidden, "CleanupDenied", "Delete refused")
 		default:
 			t.Fatalf("unexpected Graph request: %s %s", req.Method, req.URL.Path)
@@ -318,7 +318,7 @@ func TestCreateReplyDraftFailsClosedWhenGeneratedBodyHasNoBodyElement(t *testing
 			response.Header.Set("Preference-Applied", `outlook.body-content-type="html"`)
 			return response
 		case 3:
-			assertReplyDraftRequest(t, req, http.MethodDelete, meBuilderPath+"/messages/draft-id")
+			assertReplyDraftRequest(t, req, http.MethodDelete, mailMePath+"/messages/draft-id")
 			return replyDraftNoContentResponse(req)
 		default:
 			t.Fatalf("unexpected Graph request: %s %s", req.Method, req.URL.Path)

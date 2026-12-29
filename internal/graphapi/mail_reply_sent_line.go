@@ -3,10 +3,10 @@ package graphapi
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 // Graph's createReply writes the quoted "Sent:" line in UTC with a weekday
@@ -80,15 +80,18 @@ func rewriteQuotedSentLine(html string, sent time.Time) string {
 // messageSentTime reads only the sentDateTime of one message, which Graph
 // returns in UTC.
 func (c *Client) messageSentTime(ctx context.Context, target, messageID string) (time.Time, error) {
-	result, err := c.targetUser(target).Messages().ByMessageId(messageID).Get(ctx, &users.ItemMessagesMessageItemRequestBuilderGetRequestConfiguration{
-		Headers:         c.messageIDHeaders(nil),
-		QueryParameters: &users.ItemMessagesMessageItemRequestBuilderGetQueryParameters{Select: []string{"sentDateTime"}},
-	})
+	var result *mailWireMessage
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "messages", messageID),
+		query:  url.Values{"$select": {"sentDateTime"}},
+		header: c.immutableIDHeader(nil),
+	}, &result)
 	if err != nil {
 		return time.Time{}, c.replyDraftError("reading original message time", target, err)
 	}
-	if result == nil || result.GetSentDateTime() == nil {
+	if result == nil || result.SentDateTime == nil {
 		return time.Time{}, fmt.Errorf("reading original message time: Graph returned no sentDateTime for %s", messageID)
 	}
-	return *result.GetSentDateTime(), nil
+	return time.Time(*result.SentDateTime), nil
 }

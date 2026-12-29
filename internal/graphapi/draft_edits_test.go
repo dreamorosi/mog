@@ -13,7 +13,7 @@ import (
 func TestDraftRecipientPatchPreservesOmissionAndClearsEmptyLists(t *testing.T) {
 	for _, target := range []string{"", "shared@example.com"} {
 		t.Run(target, func(t *testing.T) {
-			path := meBuilderPath + "/messages/draft-id"
+			path := mailMePath + "/messages/draft-id"
 			if target != "" {
 				path = "/v1.0/users/" + target + "/messages/draft-id"
 			}
@@ -56,7 +56,7 @@ func TestDraftRecipientPatchPreservesOmissionAndClearsEmptyLists(t *testing.T) {
 func TestDraftAttachmentUploadPayloadAndTarget(t *testing.T) {
 	for _, target := range []string{"", "shared@example.com"} {
 		t.Run(target, func(t *testing.T) {
-			base := meBuilderPath + "/messages/draft-id"
+			base := mailMePath + "/messages/draft-id"
 			if target != "" {
 				base = "/v1.0/users/" + target + "/messages/draft-id"
 			}

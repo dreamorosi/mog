@@ -69,15 +69,15 @@ func TestListMailFoldersFetchesSiblingLevelsConcurrently(t *testing.T) {
 
 	client := testGraphClient(t, func(req *http.Request) *http.Response {
 		switch req.URL.Path {
-		case meBuilderPath + "/mailFolders":
+		case mailMePath + "/mailFolders":
 			return graphJSONResponse(req, `{"value":[
 				{"id":"a","displayName":"A","childFolderCount":1},
 				{"id":"b","displayName":"B","childFolderCount":1},
 				{"id":"c","displayName":"C","childFolderCount":1}
 			]}`)
-		case meBuilderPath + "/mailFolders/a/childFolders",
-			meBuilderPath + "/mailFolders/b/childFolders",
-			meBuilderPath + "/mailFolders/c/childFolders":
+		case mailMePath + "/mailFolders/a/childFolders",
+			mailMePath + "/mailFolders/b/childFolders",
+			mailMePath + "/mailFolders/c/childFolders":
 			if level1InFlight.Add(1) == 3 {
 				level1Once.Do(func() { close(level1Ready) })
 			}
@@ -89,15 +89,15 @@ func TestListMailFoldersFetchesSiblingLevelsConcurrently(t *testing.T) {
 				t.Errorf("timed out waiting for concurrent level-1 childFolders requests; inFlight=%d", level1InFlight.Load())
 			}
 			switch req.URL.Path {
-			case meBuilderPath + "/mailFolders/a/childFolders":
+			case mailMePath + "/mailFolders/a/childFolders":
 				return graphJSONResponse(req, `{"value":[{"id":"a1","displayName":"A1","parentFolderId":"a","childFolderCount":1}]}`)
-			case meBuilderPath + "/mailFolders/b/childFolders":
+			case mailMePath + "/mailFolders/b/childFolders":
 				return graphJSONResponse(req, `{"value":[{"id":"b1","displayName":"B1","parentFolderId":"b","childFolderCount":1}]}`)
 			default:
 				return graphJSONResponse(req, `{"value":[{"id":"c1","displayName":"C1","parentFolderId":"c","childFolderCount":0}]}`)
 			}
-		case meBuilderPath + "/mailFolders/a1/childFolders",
-			meBuilderPath + "/mailFolders/b1/childFolders":
+		case mailMePath + "/mailFolders/a1/childFolders",
+			mailMePath + "/mailFolders/b1/childFolders":
 			if level2InFlight.Add(1) == 2 {
 				level2Once.Do(func() { close(level2Ready) })
 			}
@@ -108,7 +108,7 @@ func TestListMailFoldersFetchesSiblingLevelsConcurrently(t *testing.T) {
 			case <-time.After(2 * time.Second):
 				t.Errorf("timed out waiting for concurrent level-2 childFolders requests; inFlight=%d", level2InFlight.Load())
 			}
-			if req.URL.Path == meBuilderPath+"/mailFolders/a1/childFolders" {
+			if req.URL.Path == mailMePath+"/mailFolders/a1/childFolders" {
 				return graphJSONResponse(req, `{"value":[{"id":"a2","displayName":"A2","parentFolderId":"a1","childFolderCount":0}]}`)
 			}
 			return graphJSONResponse(req, `{"value":[{"id":"b2","displayName":"B2","parentFolderId":"b1","childFolderCount":0}]}`)
@@ -135,12 +135,12 @@ func TestListMailFoldersCancelsSiblingsOnError(t *testing.T) {
 
 	client := testGraphClient(t, func(req *http.Request) *http.Response {
 		switch req.URL.Path {
-		case meBuilderPath + "/mailFolders":
+		case mailMePath + "/mailFolders":
 			return graphJSONResponse(req, `{"value":[
 				{"id":"a","displayName":"A","childFolderCount":1},
 				{"id":"b","displayName":"B","childFolderCount":1}
 			]}`)
-		case meBuilderPath + "/mailFolders/a/childFolders":
+		case mailMePath + "/mailFolders/a/childFolders":
 			select {
 			case <-bEntered:
 			case <-req.Context().Done():
@@ -149,7 +149,7 @@ func TestListMailFoldersCancelsSiblingsOnError(t *testing.T) {
 				t.Errorf("timed out waiting for sibling b to enter handler")
 			}
 			return replyDraftErrorResponse(req, http.StatusInternalServerError, "ErrorInternalServerError", "boom")
-		case meBuilderPath + "/mailFolders/b/childFolders":
+		case mailMePath + "/mailFolders/b/childFolders":
 			bOnce.Do(func() { close(bEntered) })
 			select {
 			case <-req.Context().Done():
@@ -339,7 +339,7 @@ func TestMailFolderWritesAddressTheRequestedMailbox(t *testing.T) {
 		{
 			name:       "create at the root of the caller's own mailbox",
 			wantMethod: http.MethodPost,
-			wantPath:   meBuilderPath + "/mailFolders",
+			wantPath:   mailMePath + "/mailFolders",
 			call: func(c *Client, ctx context.Context) error {
 				_, err := c.CreateMailFolder(ctx, "", "", "Projects")
 				return err
@@ -366,7 +366,7 @@ func TestMailFolderWritesAddressTheRequestedMailbox(t *testing.T) {
 		{
 			name:       "create below a parent in the caller's own mailbox",
 			wantMethod: http.MethodPost,
-			wantPath:   meBuilderPath + "/mailFolders/year-id/childFolders",
+			wantPath:   mailMePath + "/mailFolders/year-id/childFolders",
 			call: func(c *Client, ctx context.Context) error {
 				_, err := c.CreateMailFolder(ctx, "", "year-id", "Projects")
 				return err
@@ -384,7 +384,7 @@ func TestMailFolderWritesAddressTheRequestedMailbox(t *testing.T) {
 		{
 			name:       "rename in the caller's own mailbox",
 			wantMethod: http.MethodPatch,
-			wantPath:   meBuilderPath + "/mailFolders/year-id",
+			wantPath:   mailMePath + "/mailFolders/year-id",
 			call: func(c *Client, ctx context.Context) error {
 				_, err := c.RenameMailFolder(ctx, "", "year-id", "Projects")
 				return err
@@ -401,7 +401,7 @@ func TestMailFolderWritesAddressTheRequestedMailbox(t *testing.T) {
 		{
 			name:       "delete from the caller's own mailbox",
 			wantMethod: http.MethodDelete,
-			wantPath:   meBuilderPath + "/mailFolders/year-id",
+			wantPath:   mailMePath + "/mailFolders/year-id",
 			call: func(c *Client, ctx context.Context) error {
 				return c.DeleteMailFolder(ctx, "", "year-id")
 			},

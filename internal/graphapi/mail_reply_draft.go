@@ -3,12 +3,11 @@ package graphapi
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
 )
 
 // MaxInlineAttachmentBytes is Graph's exclusive upper bound for a simple
@@ -125,7 +124,7 @@ func (c *Client) CreateReplyDraft(ctx context.Context, target, messageID string,
 		return nil, fmt.Errorf("%s: Graph returned no draft", action)
 	}
 
-	draftID := derefStr(result.GetId())
+	draftID := result.ID
 	if draftID == "" {
 		return nil, fmt.Errorf("%s: Graph returned a draft without an ID", action)
 	}
@@ -200,38 +199,27 @@ func (c *Client) createReplyDraft(
 	target, messageID string,
 	opts *CreateReplyDraftOptions,
 	action string,
-) (models.Messageable, error) {
+) (*mailWireMessage, error) {
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	message := c.targetUser(target).Messages().ByMessageId(messageID)
-	var (
-		result models.Messageable
-		err    error
-	)
-	switch {
-	case opts.replaceBody && opts.ReplyAll:
-		body := users.NewItemMessagesItemCreateReplyAllPostRequestBody()
-		body.SetMessage(htmlMessageBody(opts.Body))
-		result, err = message.CreateReplyAll().Post(ctx, body, nil)
-	case opts.replaceBody:
-		body := users.NewItemMessagesItemCreateReplyPostRequestBody()
-		body.SetMessage(htmlMessageBody(opts.Body))
-		result, err = message.CreateReply().Post(ctx, body, nil)
-	case opts.ReplyAll && opts.IsHTML:
-		result, err = message.CreateReplyAll().Post(ctx, nil, nil)
-	case opts.ReplyAll:
-		body := users.NewItemMessagesItemCreateReplyAllPostRequestBody()
-		body.SetComment(&opts.Body)
-		result, err = message.CreateReplyAll().Post(ctx, body, nil)
-	case opts.IsHTML:
-		result, err = message.CreateReply().Post(ctx, nil, nil)
-	default:
-		body := users.NewItemMessagesItemCreateReplyPostRequestBody()
-		body.SetComment(&opts.Body)
-		result, err = message.CreateReply().Post(ctx, body, nil)
+	operation := "createReply"
+	if opts.ReplyAll {
+		operation = "createReplyAll"
 	}
-	if err != nil {
+	req := apiRequest{method: http.MethodPost, path: userPath(target, "messages", messageID, operation)}
+	switch {
+	case opts.replaceBody:
+		req.body = mailWireActionBody{Message: htmlMessageBody(opts.Body)}
+	case opts.IsHTML:
+		// The body is inserted once Graph has generated the quoted history.
+		req = mailEmptyJSONBody(req)
+	default:
+		comment := opts.Body
+		req.body = mailWireActionBody{Comment: &comment}
+	}
+	var result *mailWireMessage
+	if err := c.rest.do(ctx, req, &result); err != nil {
 		return nil, c.replyDraftError(action, target, err)
 	}
 	return result, nil
@@ -240,7 +228,7 @@ func (c *Client) createReplyDraft(
 func (c *Client) finishHTMLReplyDraft(
 	ctx context.Context,
 	target, messageID, draftID string,
-	created models.Messageable,
+	created *mailWireMessage,
 	opts *CreateReplyDraftOptions,
 	kind string,
 ) (*DraftMessage, error) {
@@ -270,10 +258,10 @@ func (c *Client) finishHTMLReplyDraft(
 		generatedHTML = rewriteQuotedSentLine(generatedHTML, sent.In(opts.QuoteTimeLocation))
 	}
 	combinedHTML := generatedHTML[:insertionIndex] + opts.Body + generatedHTML[insertionIndex:]
-	subject := outlookWebReplySubject(derefStr(generated.GetSubject()))
+	subject := outlookWebReplySubject(generated.Subject)
 	patch := htmlMessageBody(combinedHTML)
 	if subject != "" {
-		patch.SetSubject(&subject)
+		patch.Subject = &subject
 	}
 	if err := addReplyRecipients(patch, generated, opts); err != nil {
 		return nil, err
@@ -291,11 +279,11 @@ func (c *Client) finishHTMLReplyDraft(
 
 	draft := convertDraft(updated)
 	createdDraft := convertDraft(generated)
-	if patch.GetCcRecipients() != nil {
-		createdDraft.Cc = recipientAddresses(patch.GetCcRecipients())
+	if patch.CcRecipients != nil {
+		createdDraft.Cc = wireRecipientAddresses(*patch.CcRecipients)
 	}
-	if patch.GetBccRecipients() != nil {
-		createdDraft.Bcc = recipientAddresses(patch.GetBccRecipients())
+	if patch.BccRecipients != nil {
+		createdDraft.Bcc = wireRecipientAddresses(*patch.BccRecipients)
 	}
 	if draft.ID == "" {
 		draft.ID = draftID
@@ -305,13 +293,13 @@ func (c *Client) finishHTMLReplyDraft(
 	}
 	// A recipient list absent from the PATCH response falls back to the created
 	// draft; one present but empty is reported as empty.
-	if updated.GetToRecipients() == nil {
+	if updated.ToRecipients == nil {
 		draft.To = createdDraft.To
 	}
-	if updated.GetCcRecipients() == nil {
+	if updated.CcRecipients == nil {
 		draft.Cc = createdDraft.Cc
 	}
-	if updated.GetBccRecipients() == nil {
+	if updated.BccRecipients == nil {
 		draft.Bcc = createdDraft.Bcc
 	}
 	if draft.Created == "" {
@@ -321,21 +309,23 @@ func (c *Client) finishHTMLReplyDraft(
 	return &draft, nil
 }
 
-func (c *Client) getReplyDraftHTML(ctx context.Context, target, draftID, kind string) (models.Messageable, error) {
+func (c *Client) getReplyDraftHTML(ctx context.Context, target, draftID, kind string) (*mailWireMessage, error) {
 	action := "reading generated " + kind
-	headers, options, contract, err := newMessageBodyResponseContract(MessageBodyHTML)
+	header, err := mailBodyPreferenceHeader(MessageBodyHTML)
 	if err != nil {
 		return nil, err
 	}
-	result, err := c.targetUser(target).Messages().ByMessageId(draftID).Get(ctx, &users.ItemMessagesMessageItemRequestBuilderGetRequestConfiguration{
-		Headers:         c.messageIDHeaders(headers),
-		Options:         options,
-		QueryParameters: &users.ItemMessagesMessageItemRequestBuilderGetQueryParameters{Select: messageDetailSelect},
-	})
+	var result *mailWireMessage
+	responseHeader, err := c.mailDoWithHeaders(ctx, apiRequest{
+		method: http.MethodGet,
+		path:   userPath(target, "messages", draftID),
+		query:  url.Values{"$select": {strings.Join(messageDetailSelect, ",")}},
+		header: c.immutableIDHeader(header),
+	}, &result)
 	if err != nil {
 		return nil, c.replyDraftError(action, target, err)
 	}
-	if err := contract.verify(); err != nil {
+	if err := verifyPreferenceApplied(responseHeader.Values(preferenceAppliedHeader), MessageBodyHTML); err != nil {
 		return nil, fmt.Errorf("%s: %w", action, err)
 	}
 	if result == nil {
@@ -344,12 +334,17 @@ func (c *Client) getReplyDraftHTML(ctx context.Context, target, draftID, kind st
 	return result, nil
 }
 
-func (c *Client) patchReplyDraft(ctx context.Context, target, draftID string, message models.Messageable, kind string) (models.Messageable, error) {
+func (c *Client) patchReplyDraft(ctx context.Context, target, draftID string, message *mailWireMessageWrite, kind string) (*mailWireMessage, error) {
 	action := "formatting " + kind
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	result, err := c.targetUser(target).Messages().ByMessageId(draftID).Patch(ctx, message, nil)
+	var result *mailWireMessage
+	err := c.rest.do(ctx, apiRequest{
+		method: http.MethodPatch,
+		path:   userPath(target, "messages", draftID),
+		body:   message,
+	}, &result)
 	if err != nil {
 		return nil, c.replyDraftError(action, target, err)
 	}
@@ -363,25 +358,17 @@ func (c *Client) addInlineReplyDraftAttachment(ctx context.Context, target, draf
 	if err := c.ensureWritable(); err != nil {
 		return err
 	}
-	fileAttachment := newInlineFileAttachment(attachment)
-	_, err := c.targetUser(target).Messages().ByMessageId(draftID).Attachments().Post(ctx, fileAttachment, nil)
-	if err != nil {
+	if _, err := c.postDraftAttachment(ctx, target, draftID, newInlineFileAttachment(attachment)); err != nil {
 		return c.replyDraftError(fmt.Sprintf("adding inline attachment %q to %s", attachment.ContentID, kind), target, err)
 	}
 	return nil
 }
 
-func newInlineFileAttachment(attachment InlineAttachmentInput) models.FileAttachmentable {
-	fileAttachment := models.NewFileAttachment()
-	name := attachment.Name
-	contentType := attachment.ContentType
-	contentID := attachment.ContentID
+func newInlineFileAttachment(attachment InlineAttachmentInput) mailWireFileAttachmentWrite {
+	fileAttachment := newMailFileAttachment(attachment.Name, attachment.ContentType, attachment.Content)
 	isInline := true
-	fileAttachment.SetName(&name)
-	fileAttachment.SetContentType(&contentType)
-	fileAttachment.SetContentBytes(attachment.Content)
-	fileAttachment.SetIsInline(&isInline)
-	fileAttachment.SetContentId(&contentID)
+	fileAttachment.IsInline = &isInline
+	fileAttachment.ContentID = attachment.ContentID
 	return fileAttachment
 }
 
@@ -396,21 +383,22 @@ func (c *Client) cleanupFailedDraft(ctx context.Context, target, draftID, kind s
 	if err := c.ensureWritable(); err != nil {
 		return fmt.Errorf("%w\n\nCleanup also failed; %s %s still exists: %w", cause, kind, draftID, err)
 	}
-	cleanupErr := c.targetUser(target).Messages().ByMessageId(draftID).Delete(ctx, nil)
+	cleanupErr := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: userPath(target, "messages", draftID)}, nil)
 	if cleanupErr == nil {
 		return fmt.Errorf("%w\n\nThe incomplete %s %s was deleted", cause, kind, draftID)
 	}
 	return fmt.Errorf("%w\n\nCleanup also failed; %s %s still exists: %s", cause, kind, draftID, graphErrorMessage(cleanupErr))
 }
 
-func replyDraftHTMLInsertionPoint(message models.Messageable) (content string, insertionIndex int, ok bool) {
-	if message == nil || message.GetBody() == nil || message.GetBody().GetContent() == nil {
+func replyDraftHTMLInsertionPoint(message *mailWireMessage) (content string, insertionIndex int, ok bool) {
+	if message == nil || message.Body == nil || message.Body.Content == nil {
 		return "", 0, false
 	}
-	if contentType := message.GetBody().GetContentType(); contentType != nil && *contentType != models.HTML_BODYTYPE {
+	// A content type other than text or html read as absent in the SDK.
+	if mailBodyType(message.Body.ContentType) == "text" {
 		return "", 0, false
 	}
-	content = *message.GetBody().GetContent()
+	content = *message.Body.Content
 	insertionIndex, ok = htmlBodyStartTagEnd(content)
 	return content, insertionIndex, ok
 }

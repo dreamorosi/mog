@@ -18,7 +18,7 @@ func TestMailAttachmentsAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:      "list from the caller's own mailbox",
 			target:    "",
-			want:      meBuilderPath + "/messages/message-id/attachments",
+			want:      mailMePath + "/messages/message-id/attachments",
 			wantCalls: 1,
 			call: func(c *Client, ctx context.Context, target string) error {
 				_, err := c.GetAttachments(ctx, target, "message-id")
@@ -38,7 +38,7 @@ func TestMailAttachmentsAddressTheTargetMailbox(t *testing.T) {
 		{
 			name:      "download from the caller's own mailbox",
 			target:    "",
-			want:      meBuilderPath + "/messages/message-id/attachments/attachment-id",
+			want:      mailMePath + "/messages/message-id/attachments/attachment-id",
 			wantCalls: 2,
 			call: func(c *Client, ctx context.Context, target string) error {
 				_, err := c.DownloadAttachment(ctx, target, "message-id", "attachment-id")
