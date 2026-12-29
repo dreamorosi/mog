@@ -3,8 +3,9 @@ package graphapi
 import (
 	"context"
 	"fmt"
-
-	"github.com/microsoftgraph/msgraph-sdk-go/models"
+	"net/http"
+	"slices"
+	"strconv"
 )
 
 // Category is a simplified outlook category for output
@@ -12,6 +13,31 @@ type Category struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName" untrusted:"true"`
 	Color       string `json:"color"`
+}
+
+// settingsCategory is Graph's outlookCategory.
+type settingsCategory struct {
+	ID          string `json:"id,omitempty"`
+	Color       string `json:"color,omitempty"`
+	DisplayName string `json:"displayName"`
+}
+
+// settingsCategoryColors are the values of Graph's categoryColor enum.
+var settingsCategoryColors = func() []string {
+	colors := []string{"none"}
+	for i := 0; i <= 24; i++ {
+		colors = append(colors, "preset"+strconv.Itoa(i))
+	}
+	return colors
+}()
+
+// settingsKnownValue returns value when it is one of known, and "" otherwise,
+// as the Graph SDK dropped enum values it did not know.
+func settingsKnownValue(value string, known ...string) string {
+	if slices.Contains(known, value) {
+		return value
+	}
+	return ""
 }
 
 func categoryError(action, target string, err error) error {
@@ -31,19 +57,23 @@ func settingsError(action, target string, err error) error {
 	return enterpriseError(action, err)
 }
 
+func settingsCategoriesPath(target string, segments ...string) string {
+	return userPath(target, append([]string{"outlook", "masterCategories"}, segments...)...)
+}
+
 // ListCategories returns the category list of the target mailbox, or of the
 // signed-in user's own mailbox when target is empty.
 func (c *Client) ListCategories(ctx context.Context, target string) ([]Category, error) {
-	resp, err := c.targetUser(target).Outlook().MasterCategories().Get(ctx, nil)
-	if err != nil {
+	var page *collectionPage[settingsCategory]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: settingsCategoriesPath(target)}, &page); err != nil {
 		return nil, categoryError("listing categories", target, err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("listing categories: %w", errNilResponse)
 	}
 
-	categories := make([]Category, 0, len(resp.GetValue()))
-	for _, cat := range resp.GetValue() {
+	categories := make([]Category, 0, len(page.Value))
+	for _, cat := range page.Value {
 		categories = append(categories, convertCategory(cat))
 	}
 	return categories, nil
@@ -53,23 +83,24 @@ func (c *Client) CreateCategory(ctx context.Context, target, name, color string)
 	if err := c.ensureWritable(); err != nil {
 		return nil, err
 	}
-	cat := models.NewOutlookCategory()
-	cat.SetDisplayName(&name)
+	cat := settingsCategory{DisplayName: name}
 
 	if color != "" {
-		col, err := models.ParseCategoryColor(color)
-		if err != nil {
+		if !slices.Contains(settingsCategoryColors, color) {
 			return nil, fmt.Errorf("invalid color %q: valid colors are preset0 through preset24, or none", color)
 		}
-		cat.SetColor(col.(*models.CategoryColor))
+		cat.Color = color
 	}
 
-	created, err := c.targetUser(target).Outlook().MasterCategories().Post(ctx, cat, nil)
-	if err != nil {
+	var created *settingsCategory
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodPost, path: settingsCategoriesPath(target), body: cat}, &created); err != nil {
 		return nil, categoryError("creating category", target, err)
 	}
+	if created == nil {
+		return nil, fmt.Errorf("creating category: %w", errNilResponse)
+	}
 
-	result := convertCategory(created)
+	result := convertCategory(*created)
 	return &result, nil
 }
 
@@ -80,23 +111,16 @@ func (c *Client) DeleteCategory(ctx context.Context, target, categoryID string) 
 	if err := validateID(categoryID, "category ID"); err != nil {
 		return err
 	}
-	err := c.targetUser(target).Outlook().MasterCategories().ByOutlookCategoryId(categoryID).Delete(ctx, nil)
-	if err != nil {
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodDelete, path: settingsCategoriesPath(target, categoryID)}, nil); err != nil {
 		return categoryError("deleting category", target, err)
 	}
 	return nil
 }
 
-func convertCategory(cat models.OutlookCategoryable) Category {
-	c := Category{}
-	if cat.GetId() != nil {
-		c.ID = *cat.GetId()
+func convertCategory(cat settingsCategory) Category {
+	return Category{
+		ID:          cat.ID,
+		DisplayName: cat.DisplayName,
+		Color:       settingsKnownValue(cat.Color, settingsCategoryColors...),
 	}
-	if cat.GetDisplayName() != nil {
-		c.DisplayName = *cat.GetDisplayName()
-	}
-	if cat.GetColor() != nil {
-		c.Color = cat.GetColor().String()
-	}
-	return c
 }

@@ -3,10 +3,11 @@ package graphapi
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/url"
 	"regexp"
-
-	abs "github.com/microsoft/kiota-abstractions-go"
-	"github.com/microsoftgraph/msgraph-sdk-go/users"
+	"strconv"
+	"strings"
 )
 
 // safePeopleQuery matches alphanumeric, Unicode letters, spaces, @, dots, hyphens, underscores.
@@ -22,6 +23,24 @@ type Person struct {
 	Company     string `json:"companyName,omitempty" untrusted:"true"`
 }
 
+type settingsPerson struct {
+	DisplayName          string `json:"displayName"`
+	JobTitle             string `json:"jobTitle"`
+	Department           string `json:"department"`
+	CompanyName          string `json:"companyName"`
+	ScoredEmailAddresses []struct {
+		Address string `json:"address"`
+	} `json:"scoredEmailAddresses"`
+}
+
+type settingsDirectoryUser struct {
+	DisplayName string `json:"displayName"`
+	Mail        string `json:"mail"`
+	JobTitle    string `json:"jobTitle"`
+	Department  string `json:"department"`
+	CompanyName string `json:"companyName"`
+}
+
 func (c *Client) SearchPeople(ctx context.Context, query string, top int32) ([]Person, error) {
 	top = clampTop(top)
 
@@ -29,34 +48,29 @@ func (c *Client) SearchPeople(ctx context.Context, query string, top int32) ([]P
 		return nil, fmt.Errorf("search query contains invalid characters (only letters, numbers, spaces, @, ., _, - allowed)")
 	}
 
-	config := &users.ItemPeopleRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.ItemPeopleRequestBuilderGetQueryParameters{
-			Top:    &top,
-			Search: &query,
-		},
-	}
+	params := url.Values{}
+	params.Set("$top", strconv.Itoa(int(top)))
+	params.Set("$search", query)
 
-	resp, err := c.inner.Me().People().Get(ctx, config)
-	if err != nil {
+	var page *collectionPage[settingsPerson]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: "/me/people", query: params}, &page); err != nil {
 		return nil, enterpriseError("searching people", err)
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("searching people: %w", errNilResponse)
 	}
 
-	people := make([]Person, 0, len(resp.GetValue()))
-	for _, p := range resp.GetValue() {
+	people := make([]Person, 0, len(page.Value))
+	for _, p := range page.Value {
 		person := Person{
-			DisplayName: derefStr(p.GetDisplayName()),
-			JobTitle:    derefStr(p.GetJobTitle()),
-			Department:  derefStr(p.GetDepartment()),
-			Company:     derefStr(p.GetCompanyName()),
+			DisplayName: p.DisplayName,
+			JobTitle:    p.JobTitle,
+			Department:  p.Department,
+			Company:     p.CompanyName,
 		}
 		// Get primary email from scored email addresses
-		if addrs := p.GetScoredEmailAddresses(); len(addrs) > 0 {
-			if addrs[0].GetAddress() != nil {
-				person.Email = *addrs[0].GetAddress()
-			}
+		if addrs := p.ScoredEmailAddresses; len(addrs) > 0 {
+			person.Email = addrs[0].Address
 		}
 		people = append(people, person)
 	}
@@ -80,35 +94,30 @@ func (c *Client) SearchDirectory(ctx context.Context, query string, top int32) (
 		return nil, fmt.Errorf("search query contains invalid characters (only letters, numbers, spaces, @, ., _, - allowed)")
 	}
 
-	search := fmt.Sprintf("\"displayName:%s\" OR \"mail:%s\"", query, query)
-	config := &users.UsersRequestBuilderGetRequestConfiguration{
-		QueryParameters: &users.UsersRequestBuilderGetQueryParameters{
-			Top:    &top,
-			Search: &search,
-			Select: []string{"displayName", "mail", "jobTitle", "department", "companyName"},
-		},
-		Headers: abs.NewRequestHeaders(),
-	}
-	config.Headers.Add("ConsistencyLevel", "eventual")
+	params := url.Values{}
+	params.Set("$top", strconv.Itoa(int(top)))
+	params.Set("$search", fmt.Sprintf("\"displayName:%s\" OR \"mail:%s\"", query, query))
+	params.Set("$select", strings.Join([]string{"displayName", "mail", "jobTitle", "department", "companyName"}, ","))
+	header := http.Header{}
+	header.Set("ConsistencyLevel", "eventual")
 
-	resp, err := c.inner.Users().Get(ctx, config)
-	if err != nil {
+	var page *collectionPage[settingsDirectoryUser]
+	if err := c.rest.do(ctx, apiRequest{method: http.MethodGet, path: "/users", query: params, header: header}, &page); err != nil {
 		return nil, fmt.Errorf("searching directory: %s", graphErrorMessage(err))
 	}
-	if resp == nil {
+	if page == nil {
 		return nil, fmt.Errorf("searching directory: %w", errNilResponse)
 	}
 
-	people := make([]Person, 0, len(resp.GetValue()))
-	for _, u := range resp.GetValue() {
-		person := Person{
-			DisplayName: derefStr(u.GetDisplayName()),
-			Email:       derefStr(u.GetMail()),
-			JobTitle:    derefStr(u.GetJobTitle()),
-			Department:  derefStr(u.GetDepartment()),
-			Company:     derefStr(u.GetCompanyName()),
-		}
-		people = append(people, person)
+	people := make([]Person, 0, len(page.Value))
+	for _, u := range page.Value {
+		people = append(people, Person{
+			DisplayName: u.DisplayName,
+			Email:       u.Mail,
+			JobTitle:    u.JobTitle,
+			Department:  u.Department,
+			Company:     u.CompanyName,
+		})
 	}
 	return people, nil
 }
