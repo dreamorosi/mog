@@ -229,6 +229,25 @@ func (c *CalendarCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create event", target, struct {
+				Subject         string   `json:"subject"`
+				Start           string   `json:"start"`
+				End             string   `json:"end"`
+				Calendar        string   `json:"calendar,omitempty"`
+				Location        string   `json:"location,omitempty"`
+				Attendees       []string `json:"attendees,omitempty"`
+				AllDay          bool     `json:"allDay,omitempty"`
+				OnlineMeeting   bool     `json:"onlineMeeting,omitempty"`
+				Recurrence      string   `json:"recurrence,omitempty"`
+				TransactionID   string   `json:"transactionId,omitempty"`
+				NoReminder      bool     `json:"noReminder,omitempty"`
+				ReminderMinutes *int32   `json:"reminderMinutes,omitempty"`
+				Body            *string  `json:"body,omitempty"`
+				HTML            bool     `json:"html,omitempty"`
+			}{c.Subject, c.Start, c.End, c.Calendar, c.Location, c.Attendees, c.AllDay, c.OnlineMeeting,
+				c.Recurrence, c.TransactionID, c.NoReminder, c.ReminderMinutes, c.Body, c.HTML})
+		}
 		fmt.Printf("Would create event:\n  Subject: %s\n  Start: %s\n  End: %s\n", outfmt.Sanitize(c.Subject), c.Start, c.End)
 		printDryRunMailbox(target)
 		if c.Calendar != "" {

@@ -107,6 +107,10 @@ Earlier releases ignored it for `mail mark`, `mail rules delete`, `mail ooo off`
 `contacts delete`, and performed the write. `mog version --json` lists
 `mailbox.dry-run-all-writes-v1` when the installed build previews all of them.
 
+With `--json`, a create command prints the item it created, including its `id`.
+With `--dry-run --json` it prints `{"dryRun": true, "action": ..., "mailbox": ...,
+"item": {...}}` describing what it would create instead.
+
 To edit an existing draft without sending it:
 
 ```bash

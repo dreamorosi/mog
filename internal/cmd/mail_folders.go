@@ -134,6 +134,12 @@ func (c *MailFoldersCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create mail folder", target, struct {
+				Name   string `json:"name"`
+				Parent string `json:"parent,omitempty"`
+			}{c.Name, c.Parent})
+		}
 		under := ""
 		if c.Parent != "" {
 			under = " under " + outfmt.Sanitize(c.Parent)

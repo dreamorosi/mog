@@ -70,3 +70,53 @@ func TestCreateCommandsPrintTheCreatedItemAsJSON(t *testing.T) {
 		})
 	}
 }
+
+// Under --dry-run --json a create command describes the item it would create,
+// as JSON, without changing anything in Graph.
+func TestCreateCommandsDescribeTheDryRunAsJSON(t *testing.T) {
+	tests := []struct {
+		action string
+		path   []string
+		args   []string
+	}{
+		{"create draft", []string{"mail", "drafts", "create"}, []string{"--to", "person@example.com", "--subject", "Hello"}},
+		{"create contact", []string{"contacts", "create"}, []string{"--first-name", "Ada", "--last-name", "Lovelace"}},
+		{"create category", []string{"mail", "categories", "create"}, []string{"--name", "Work"}},
+		{"create inbox rule", []string{"mail", "rules", "create"}, []string{"--name", "Bills", "--from", "billing@example.com", "--mark-read"}},
+		{"create mail folder", []string{"mail", "folders", "create"}, []string{"--name", "Receipts"}},
+		{"create drive folder", []string{"drive", "mkdir"}, []string{"/Documents/New"}},
+		{"create event", []string{"calendar", "create"}, []string{"--subject", "Sync", "--start", "2026-08-14T19:00:00Z", "--end", "2026-08-14T19:30:00Z"}},
+		{"create task list", []string{"todo", "lists", "create"}, []string{"--name", "Errands"}},
+		{"create task", []string{"todo", "create"}, []string{"--list", "AAMkList", "--title", "Buy milk"}},
+		{"create checklist item", []string{"todo", "checklist", "create"}, []string{"AAMkTask", "--list", "AAMkList", "--name", "Step"}},
+		{"create linked resource", []string{"todo", "links", "create"}, []string{"AAMkTask", "--list", "AAMkList", "--name", "Doc", "--url", "https://example.com/doc"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.action, func(t *testing.T) {
+			output, _, err := runMailCommand(t, tc.path, append([]string{"--json", "--dry-run"}, tc.args...),
+				func(req *http.Request) *http.Response {
+					// drive mkdir looks up the default drive's ID first.
+					if req.Method != http.MethodGet {
+						t.Errorf("dry run sent %s %s", req.Method, req.URL.Path)
+					}
+					return graphJSONResponse(req, `{"id":"drive-id"}`)
+				})
+			if err != nil {
+				t.Fatalf("%v: %v", tc.path, err)
+			}
+			var envelope struct {
+				Results struct {
+					DryRun bool            `json:"dryRun"`
+					Action string          `json:"action"`
+					Item   json.RawMessage `json:"item"`
+				} `json:"results"`
+			}
+			if err := json.Unmarshal([]byte(output), &envelope); err != nil {
+				t.Fatalf("output is not JSON: %v\n%s", err, output)
+			}
+			if !envelope.Results.DryRun || envelope.Results.Action != tc.action || len(envelope.Results.Item) < 3 {
+				t.Fatalf("receipt = %s, want a dry run of %q with the item", output, tc.action)
+			}
+		})
+	}
+}

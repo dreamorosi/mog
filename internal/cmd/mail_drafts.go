@@ -100,6 +100,17 @@ func (c *MailDraftsCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create draft", target, struct {
+				To      []string            `json:"to"`
+				CC      []string            `json:"cc,omitempty"`
+				BCC     []string            `json:"bcc,omitempty"`
+				Subject string              `json:"subject"`
+				Body    string              `json:"body"`
+				HTML    bool                `json:"html,omitempty"`
+				Inline  []dryRunInlineImage `json:"inline,omitempty"`
+			}{c.To, c.CC, c.BCC, c.Subject, body, c.HTML, dryRunInlineImages(inlineAttachments)})
+		}
 		fmt.Printf("Would create draft:\n  In: %s\n  To: %s\n", describeMailbox(target), strings.Join(c.To, ", "))
 		if len(c.CC) > 0 {
 			fmt.Printf("  Cc: %s\n", strings.Join(c.CC, ", "))

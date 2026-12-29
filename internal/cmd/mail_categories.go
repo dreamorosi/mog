@@ -73,6 +73,12 @@ func (c *MailCategoriesCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create category", target, struct {
+				Name  string `json:"name"`
+				Color string `json:"color,omitempty"`
+			}{c.Name, c.Color})
+		}
 		fmt.Printf("Would create category %q%s\n", outfmt.Sanitize(c.Name), mailboxSuffix("in", target))
 		return nil
 	}

@@ -111,6 +111,11 @@ func (c *TodoListsCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create task list", target, struct {
+				Name string `json:"name"`
+			}{c.Name})
+		}
 		fmt.Printf("Would create task list %q%s\n", outfmt.Sanitize(c.Name), mailboxSuffix("in", target))
 		return nil
 	}
@@ -299,6 +304,19 @@ func (c *TodoCreateCmd) Run(ctx *RunContext) error {
 	}
 
 	if ctx.Flags.DryRun {
+		if ctx.Flags.JSON {
+			return ctx.printDryRunJSON("create task", target, struct {
+				List       string   `json:"list,omitempty"`
+				Title      string   `json:"title"`
+				Due        string   `json:"due,omitempty"`
+				Start      string   `json:"start,omitempty"`
+				Reminder   string   `json:"reminder,omitempty"`
+				Recurrence string   `json:"recurrence,omitempty"`
+				Importance string   `json:"importance,omitempty"`
+				Body       string   `json:"body,omitempty"`
+				Categories []string `json:"categories,omitempty"`
+			}{c.List, c.Title, c.Due, c.Start, c.Reminder, c.Recurrence, c.Importance, c.Body, c.Categories})
+		}
 		fmt.Printf("Would create task:\n  Title: %s\n", outfmt.Sanitize(c.Title))
 		printDryRunMailbox(target)
 		if c.Due != "" {
