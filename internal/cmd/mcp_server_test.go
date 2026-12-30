@@ -287,16 +287,16 @@ func TestToolSchema_ConciseInjectedForReadOnly(t *testing.T) {
 	}
 }
 
-// TestCuratedReadToolCount pins the default (read-only) registry size so the
-// "N read tools" figure in README.md can't silently drift. If you add or remove
-// a read tool, update both this number and the README.
+// TestCuratedReadToolCount pins the default (read-only) registry size, so adding
+// or removing a read tool is a deliberate change to what an agent sees by
+// default.
 // calendar_attachments_download is not counted: it only saves files, so it
 // needs --download-dir.
 func TestCuratedReadToolCount(t *testing.T) {
 	t.Parallel()
 	const documentedReadTools = 39
 	if got := len(buildBindings(t)); got != documentedReadTools {
-		t.Errorf("default read-only registry has %d tools; expected %d — update README.md and this constant in lockstep", got, documentedReadTools)
+		t.Errorf("default read-only registry has %d tools; expected %d — update this constant if the change is intended", got, documentedReadTools)
 	}
 }
 

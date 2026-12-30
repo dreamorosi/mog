@@ -1,55 +1,27 @@
 # Security Policy
 
-## Supported Versions
+Only the latest release receives security fixes.
 
-| Version | Supported |
-|---------|-----------|
-| Latest release | Yes |
-| Older releases | No |
+## Reporting a vulnerability
 
-Only the latest release receives security fixes. Users should upgrade promptly.
-
-## Reporting a Vulnerability
-
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-Instead, please report them via GitHub's private vulnerability reporting:
-
-1. Go to https://github.com/dreamorosi/mog/security/advisories
-2. Click **"Report a vulnerability"**
-3. Fill in the details
-
-You should receive an acknowledgment within 48 hours. We will work with you to understand the issue and coordinate a fix and disclosure timeline.
-
-## What to Include
-
-- Description of the vulnerability
-- Steps to reproduce
-- Affected versions
-- Impact assessment (if known)
-- Suggested fix (if any)
+Do not open a public issue. Report it privately at
+https://github.com/dreamorosi/mog/security/advisories with steps to reproduce,
+the affected versions and the impact.
 
 ## Scope
 
-The following are in scope:
+In scope:
 
-- Token/credential leakage or exposure
-- Authentication bypass or privilege escalation
-- Injection attacks (OData, KQL, terminal, path traversal)
-- Unauthorized file system access
-- Supply chain issues in direct dependencies
+- Token or credential leakage
+- Authentication bypass or privilege escalation, including a write, send or
+  destructive action that `--no-write`, `--no-send` or the MCP tool tiers
+  should have refused
+- Injection (OData, KQL, terminal escapes, path traversal)
+- File system access outside the directories the user allowed
+- Supply-chain issues in direct dependencies
 
-The following are out of scope:
+Out of scope:
 
 - Denial of service against the user's own CLI process
-- Issues in the Microsoft Graph API itself
-- Social engineering attacks
-
-## Security Design
-
-- **No telemetry**: mog collects no analytics, usage data, or crash reports
-- **OS keyring**: Refresh tokens and short-lived access tokens (with their expiry) are stored in the platform credential manager (macOS Keychain, Linux Secret Service, Windows Credential Manager) — never in plaintext files
-- **HTTPS only**: All network traffic uses TLS to Microsoft endpoints
-- **PKCE**: Device code flow uses Proof Key for Code Exchange (RFC 7636)
-- **Input validation**: All user inputs are validated before use in API queries
-- **Release integrity**: GitHub releases include a `checksums.txt` with SHA256 checksums; `go install` verifies against the Go checksum database
+- Issues in Microsoft Graph itself
+- Social engineering
