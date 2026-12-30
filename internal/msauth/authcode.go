@@ -281,7 +281,7 @@ func (a *Authenticator) LoginAuthCode(ctx context.Context, scopes []string, verb
 	var res authCodeResult
 	select {
 	case <-ctx.Done():
-		return nil, fmt.Errorf("timed out waiting for browser authentication: %w — if the browser showed error AADSTS50011, the app registration is missing the http://localhost/callback redirect URI (see README \"Custom App Registration\"); or rerun without --browser to use device code flow", ctx.Err())
+		return nil, fmt.Errorf("timed out waiting for browser authentication: %w — if the browser showed error AADSTS50011, the app registration is missing the http://localhost/callback redirect URI; or rerun without --browser to use device code flow", ctx.Err())
 	case err := <-serveErrCh:
 		if !errors.Is(err, http.ErrServerClosed) {
 			return nil, fmt.Errorf("loopback callback server failed: %w", err)

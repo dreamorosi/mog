@@ -16,16 +16,11 @@ BINARY   = ./bin/mog
 # namespace, mog.
 NAMESPACE ?= mog-dev
 
-.PHONY: build sign test lint install clean version
+.PHONY: build test lint install clean version
 
 build:
 	go build -ldflags '$(LDFLAGS) -X $(MODULE)/internal/config.Namespace=$(NAMESPACE)' \
 		-o $(BINARY) ./cmd/mog
-
-# Sign bin/mog with MOG_CODESIGN_IDENTITY so macOS keeps its Keychain grant
-# across rebuilds (macOS only). See docs/development.md.
-sign:
-	scripts/macos-dev-sign.sh $(BINARY)
 
 test:
 	go test -race -count=1 ./...
